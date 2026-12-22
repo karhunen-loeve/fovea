@@ -197,7 +197,7 @@ impl<U: LengthUnit> Vector<U> {
     ///
     /// The components are Cartesian the moment it is built, as every
     /// `Vector`'s are; the name says what goes in, as
-    /// [`Orientation::from_atan2`](crate::Orientation::from_atan2) does.
+    /// [`Angle::from_atan2`] does.
     /// The angle turns `+x` towards `+y`, which in an image with `y`
     /// pointing down is clockwise on screen, and carries no unit: a
     /// quarter turn is the same amount in pixels and in millimetres. A

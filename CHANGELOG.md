@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: one angle type, with its period in the type.**
+  `Angle<P = Unwrapped>` replaces `Angle`, `Orientation` and
+  `AxialOrientation`. The parameter says after which turn the angle is the
+  same again: `Unwrapped` never (an amount of turn), `Fold<1>` after a full
+  turn (a direction), `Fold<2>` after half a turn (an axis), `Fold<4>` and
+  `Fold<6>` after a quarter and a sixth (a square, a hexagon), `DynFold`
+  after a turn known at run time, and `Isotropic` after every turn (a
+  disk, which carries no number). `Period` and `Wraps` are the two sealed
+  traits behind it. Plain `Angle` means what it did, so code that only
+  used `Angle` builds unchanged.
+
+  How to migrate:
+
+  | Before | After |
+  |---|---|
+  | `Orientation` | `Angle<Fold<1>>` |
+  | `AxialOrientation` | `Angle<Fold<2>>` |
+  | `Orientation::from_radians(r)` | `Angle::<Fold<1>>::wrap_radians(r)` |
+  | `AxialOrientation::from_radians(r)` | `Angle::<Fold<2>>::wrap_radians(r)` |
+  | `Orientation::from_atan2(y, x)` | `Angle::from_atan2(y, x)` |
+  | `AxialOrientation::from_half_atan2(y, x)` | `Angle::from_half_atan2(y, x)` |
+  | `orientation.to_axial()` | `direction.to_fold::<2>()` |
+
+  What else changes with it:
+
+  - **Every angle is `f64`.** `Orientation` was `f32`; `from_atan2`,
+    `radians()` and `degrees()` of a direction now take and return `f64`,
+    and so does `HasOrientation::orientation`.
+  - **The canonical ranges are unchanged**, `(−π, π]` for a direction and
+    `(−π/2, π/2]` for an axis, and the same rule holds for every fold:
+    centred on zero, the upper end included.
+  - **Conversions run towards more symmetry only.** `to_fold::<M>()`
+    needs `M` to be a multiple of the angle's fold; anything else does not
+    build. There is no `From` between periods.
+  - **A parameter error names `"angle"`** where it named `"orientation"`
+    or `"axis orientation"`.
+  - The types are no longer `#[repr(transparent)]` over a float.
+
+### Added
+
+- `Angle::wrap_degrees`, `Angle::to_unwrapped` (the canonical
+  representative as an amount of turn), `Angle::period`,
+  `Angle::to_dyn_fold`, `Angle::try_to_fold` for a fold count known at run
+  time, and `Angle::isotropic`.
+
 ## [0.6.0] — 2026-10-30
 
 ### Added

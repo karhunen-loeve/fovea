@@ -952,8 +952,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::AxialOrientation;
     use crate::geometry::{Millimeter, Pixels, Similarity, UniformScale, Vector};
+    use crate::{Angle, Fold};
     use core::f64::consts::{FRAC_PI_2, PI, TAU};
 
     fn px(x: f64, y: f64) -> Point<Pixels> {
@@ -1306,7 +1306,7 @@ mod tests {
             );
             assert!((e.semi_major().get() - 20.0).abs() < 1e-9, "{phi}: {e:?}");
             assert!((e.semi_minor().get() - 8.0).abs() < 1e-9, "{phi}: {e:?}");
-            let expected = AxialOrientation::from_radians(phi).unwrap();
+            let expected = Angle::<Fold<2>>::wrap_radians(phi).unwrap();
             assert!(
                 e.orientation().signed_difference(expected).abs().radians() < 1e-9,
                 "{phi}: {e:?}"
@@ -1409,7 +1409,7 @@ mod tests {
         let ellipse = fit(&ellipse_points, Fitzgibbon, AllPoints).unwrap();
         let mapped = ellipse.map(&turn).unwrap();
         assert!((mapped.element().semi_major().get() - 40.0).abs() < 1e-8);
-        let vertical = AxialOrientation::from_radians(FRAC_PI_2).unwrap();
+        let vertical = Angle::<Fold<2>>::wrap_radians(FRAC_PI_2).unwrap();
         assert!(
             mapped
                 .element()

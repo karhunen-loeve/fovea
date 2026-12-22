@@ -16,7 +16,7 @@ use crate::analyze::statistics::moments::{axis_eccentricity, axis_orientation};
 use core::marker::PhantomData;
 
 use crate::geometry::{PixelSpace, Pixels, Point};
-use crate::{AxialOrientation, Coordinate, Rectangle, Size};
+use crate::{Angle, Coordinate, Fold, Rectangle, Size};
 
 /// Shape descriptors for one connected component.
 ///
@@ -249,7 +249,7 @@ impl<S: PixelSpace> BlobMeasurements<S> {
         2.0 * (self.area as f64 / std::f64::consts::PI).sqrt()
     }
 
-    /// Orientation of the major axis, as an [`AxialOrientation`].
+    /// Orientation of the major axis, as an [`Angle<Fold<2>>`].
     ///
     /// `orientation = ½·atan2(2·μ11, μ20 − μ02)`, giving a value in
     /// `(−π/2, π/2]` measured from the +x axis **in image (y-down)
@@ -261,10 +261,10 @@ impl<S: PixelSpace> BlobMeasurements<S> {
     /// The return type is *axial*, not directed: an ellipse's major axis has
     /// no head and no tail, so `+80°` and `−100°` are the same axis. That is
     /// why comparing two blobs' orientations goes through
-    /// [`AxialOrientation::signed_difference`], which wraps at π — a raw
+    /// [`Angle::signed_difference`], which wraps at π — a raw
     /// subtraction would read those two as `160°` apart instead of `20°`.
-    /// Call [`AxialOrientation::radians`] for the bare angle.
-    pub fn orientation(&self) -> AxialOrientation {
+    /// Call [`Angle::radians`] for the bare angle.
+    pub fn orientation(&self) -> Angle<Fold<2>> {
         let (mu20, mu02, mu11) = self.central_moments();
         axis_orientation(mu20, mu02, mu11)
     }
@@ -424,7 +424,7 @@ mod tests {
         // y-down image coords) → orientation +π/4. Pins the sign convention.
         let pixels: Vec<(usize, usize)> = (0..11).map(|i| (i, i)).collect();
         let m = from_pixels(&pixels);
-        let expected = AxialOrientation::from_radians(PI / 4.0).unwrap();
+        let expected = Angle::<Fold<2>>::wrap_radians(PI / 4.0).unwrap();
         assert!(
             m.orientation().signed_difference(expected).abs().radians() < 1e-9,
             "got {:?}",
@@ -434,7 +434,7 @@ mod tests {
         // Anti-diagonal along x==-y (top-right → bottom-left) → −π/4.
         let pixels: Vec<(usize, usize)> = (0..11).map(|i| (10 - i, i)).collect();
         let m = from_pixels(&pixels);
-        let expected = AxialOrientation::from_radians(-PI / 4.0).unwrap();
+        let expected = Angle::<Fold<2>>::wrap_radians(-PI / 4.0).unwrap();
         assert!(
             m.orientation().signed_difference(expected).abs().radians() < 1e-9,
             "got {:?}",

@@ -75,34 +75,47 @@ Angles and directions are not on a line. The difference between 179° and
 −179° is 2°, not 358°, and there is no smallest angle. Stevens' chain does not
 cover them.
 
-fovea has two types for them, and they differ in their modulus:
+fovea has one type for them, `Angle<P>`, and the parameter `P` says after
+which turn the angle is the same again:
 
-- `Orientation`: a direction, modulo 2π. A gradient direction distinguishes
-  a direction from its opposite.
-- `AxialOrientation`: an axis, modulo π. The orientation of a line or of a
-  stripe pattern does not.
+- `Angle<Fold<1>>`: a direction, the same after a full turn. A gradient
+  direction distinguishes a direction from its opposite.
+- `Angle<Fold<2>>`: an axis, the same after half a turn. The orientation of
+  a line or of a stripe pattern does not distinguish the two.
+- `Angle<Fold<4>>`, `Angle<Fold<6>>`: the pose of a square or of a hexagon,
+  the same after a quarter or a sixth of a turn.
+- `Angle<Isotropic>`: the pose of a disk, which is the same after every turn
+  and carries no number.
 
-Both take differences on the circle through `signed_difference`, and neither
-implements an ordering.
+The angles with a fold take differences on the circle through
+`signed_difference`, and none of them implements an ordering. Each is kept
+in a range centred on zero, so a square that lies nearly straight reads as
+−1° or +1° and not as 89° or 1°. A conversion runs towards more symmetry
+only: `to_fold::<2>()` turns a direction into an axis, and the other way
+does not build, because an axis corresponds to two directions.
 
 An amount of turn is a different quantity: the rotation of a calibration,
 the sweep of an arc, the angle between two lines. Three quarter turns and
-minus one quarter turn are different amounts, so `Angle` keeps the value as
-given, in `f64`, and orders like a number. Its constructors name the unit,
-`Angle::from_degrees(90.0)` or `Angle::from_radians(..)`.
+minus one quarter turn are different amounts, so plain `Angle`, which is
+`Angle<Unwrapped>`, keeps the value as given and orders like a number. Its
+constructors name the unit, `Angle::from_degrees(90.0)` or
+`Angle::from_radians(..)`. Every angle is stored in `f64` radians.
 
 ```rust
-use fovea::{AxialOrientation, Orientation};
+use fovea::{Angle, Fold};
 
 // Directions: 179° and -179° are 2° apart.
-let east = Orientation::from_radians(179_f32.to_radians())?;
-let west = Orientation::from_radians((-179_f32).to_radians())?;
-assert!((east.signed_difference(west).abs().degrees() - 2.0).abs() < 1e-3);
+let east = Angle::<Fold<1>>::wrap_degrees(179.0)?;
+let west = Angle::<Fold<1>>::wrap_degrees(-179.0)?;
+assert!((east.signed_difference(west).abs().degrees() - 2.0).abs() < 1e-9);
 
 // Axes: 10° and 190° are the same axis.
-let a = AxialOrientation::from_radians(10_f64.to_radians())?;
-let b = AxialOrientation::from_radians(190_f64.to_radians())?;
+let a = Angle::<Fold<2>>::wrap_degrees(10.0)?;
+let b = Angle::<Fold<2>>::wrap_degrees(190.0)?;
 assert!(a.signed_difference(b).abs().radians() < 1e-9);
+
+// A direction read as an axis forgets which end is the head.
+assert!(east.to_fold::<2>().signed_difference(west.to_fold::<2>()).abs().degrees() < 2.1);
 # Ok::<(), fovea::Error>(())
 ```
 
@@ -174,7 +187,7 @@ such spaces apart defines a marker of their own: `PixelSpace` is open.
 | Family | Defined by | Examples |
 |---|---|---|
 | Linear | Stevens' chain: nominal, ordinal, interval, ratio | intensities, encoded values, IDs |
-| Circular | a modulus: 2π for directions, π for axes | `Orientation`, `AxialOrientation` |
+| Circular | a period: a full turn for directions, half a turn for axes | `Angle<Fold<1>>`, `Angle<Fold<2>>` |
 | Vector | the group of admissible transformations | complex amplitudes: `ComplexF32`, `ComplexF64` |
 
 When an operation looks questionable on some pixel type, the useful question

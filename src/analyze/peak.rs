@@ -77,7 +77,7 @@ use crate::geometry::Point;
 use crate::image::RasterImage;
 use crate::pixel::{ChannelwiseMath, SingleChannel};
 use crate::transform::{nms_sector, nms_sector_from_gradient};
-use crate::{Coordinate, Offset, Orientation};
+use crate::{Angle, Coordinate, Fold, Offset};
 
 pub use crate::common::Extremum;
 
@@ -368,7 +368,7 @@ fn quadratic_vertex(s: &[[f64; 3]; 3], kind: Extremum) -> Option<(f64, f64)> {
 /// # Example
 ///
 /// ```
-/// use fovea::{Coordinate, Orientation};
+/// use fovea::{Angle, Coordinate};
 /// use fovea::analyze::peak::interpolate_peak_along;
 /// use fovea::image::Image;
 /// use fovea::pixel::MonoF32;
@@ -379,7 +379,7 @@ fn quadratic_vertex(s: &[[f64; 3]; 3], kind: Extremum) -> Option<(f64, f64)> {
 /// });
 ///
 /// // The gradient points along +x, so the fit runs left to right.
-/// let across = Orientation::from_atan2(0.0, 1.0);
+/// let across = Angle::from_atan2(0.0, 1.0);
 /// let at = interpolate_peak_along(&magnitude, Coordinate::new(2, 1), across)
 ///     .expect("the crest is in the middle of the three");
 /// assert!((at.x - 2.0 - 1.0 / 6.0).abs() < 1e-12, "{at:?}");
@@ -389,17 +389,14 @@ fn quadratic_vertex(s: &[[f64; 3]; 3], kind: Extremum) -> Option<(f64, f64)> {
 pub fn interpolate_peak_along<I, P>(
     magnitude: &I,
     at: Coordinate,
-    gradient: Orientation,
+    gradient: Angle<Fold<1>>,
 ) -> Option<Point<I::Space>>
 where
     I: RasterImage<Pixel = P>,
     P: SingleChannel + ChannelwiseMath,
     f64: From<P::Channel>,
 {
-    // Annotated rather than `f64::from`, which is ambiguous here: the
-    // `f64: From<P::Channel>` bound is a second candidate impl.
-    let theta: f64 = gradient.radians().into();
-    fit_along_step(magnitude, at, nms_sector(theta))
+    fit_along_step(magnitude, at, nms_sector(gradient.radians()))
 }
 
 /// Interpolated positions for many ridge sites, each along its own
@@ -845,7 +842,7 @@ mod tests {
     #[test]
     fn the_ridge_fit_runs_along_the_gradient() {
         let magnitude = column_ridge([0.0, 1.0, 2.0, 1.5, 0.0]);
-        let across = Orientation::from_atan2(0.0, 1.0);
+        let across = Angle::from_atan2(0.0, 1.0);
         let at = interpolate_peak_along(&magnitude, Coordinate::new(2, 1), across).unwrap();
         assert!((at.x - (2.0 + 1.0 / 6.0)).abs() < 1e-12, "{at:?}");
         assert_eq!(at.y, 1.0, "the fit does not move across its own axis");
@@ -859,12 +856,12 @@ mod tests {
         let east = interpolate_peak_along(
             &magnitude,
             Coordinate::new(2, 1),
-            Orientation::from_atan2(0.0, 1.0),
+            Angle::from_atan2(0.0, 1.0),
         );
         let west = interpolate_peak_along(
             &magnitude,
             Coordinate::new(2, 1),
-            Orientation::from_atan2(0.0, -1.0),
+            Angle::from_atan2(0.0, -1.0),
         );
         assert_eq!(east, west);
     }
@@ -884,7 +881,7 @@ mod tests {
                 _ => 0.0,
             })
         });
-        let along = Orientation::from_atan2(1.0, 1.0);
+        let along = Angle::from_atan2(1.0, 1.0);
         let at = interpolate_peak_along(&magnitude, Coordinate::new(2, 2), along).unwrap();
         let expected = 2.0 + 1.0 / 6.0;
         assert!((at.x - expected).abs() < 1e-12, "{at:?}");
@@ -894,7 +891,7 @@ mod tests {
     #[test]
     fn a_ridge_site_against_the_border_is_refused() {
         let magnitude = column_ridge([2.0, 1.5, 1.0, 0.5, 0.0]);
-        let across = Orientation::from_atan2(0.0, 1.0);
+        let across = Angle::from_atan2(0.0, 1.0);
         assert_eq!(
             interpolate_peak_along(&magnitude, Coordinate::new(0, 1), across),
             None
@@ -909,7 +906,7 @@ mod tests {
         // reports no movement rather than a wrong position, which is the
         // failure mode the docs warn about.
         let thinned = column_ridge([0.0, 0.0, 2.0, 0.0, 0.0]);
-        let across = Orientation::from_atan2(0.0, 1.0);
+        let across = Angle::from_atan2(0.0, 1.0);
         let at = interpolate_peak_along(&thinned, Coordinate::new(2, 1), across).unwrap();
         assert_eq!(at, Point::new(2.0, 1.0));
 

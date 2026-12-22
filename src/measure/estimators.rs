@@ -5,7 +5,7 @@
 //! not negative, at least the estimator's minimum of them positive, and
 //! every point finite; `fit` checks all of that before calling.
 
-use crate::AxialOrientation;
+use crate::Angle;
 use crate::Error;
 use crate::geometry::{Circle, Ellipse, Length, LengthUnit, Line, Point, Vector};
 
@@ -320,6 +320,6 @@ pub(super) fn fit_ellipse<U: LengthUnit>(
         center,
         semi_major,
         semi_minor.min(semi_major),
-        AxialOrientation::from_half_atan2(-b, c - a),
+        Angle::from_half_atan2(-b, c - a),
     ))
 }

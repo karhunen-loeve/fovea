@@ -17,10 +17,10 @@
 
 use core::marker::PhantomData;
 
-use crate::common::AxialOrientation;
 use crate::geometry::{PixelSpace, Pixels, Point};
 use crate::image::RasterImage;
 use crate::pixel::{ChannelwiseMath, SingleChannel};
+use crate::{Angle, Fold};
 
 use super::summary::StatisticsChannel;
 
@@ -240,10 +240,10 @@ impl CentralMoments {
     /// The return type is *axial* rather than directed, because an ellipse's
     /// major axis has no head and no tail: `+80°` and `−100°` are the same
     /// axis. Compare two of them with
-    /// [`AxialOrientation::signed_difference`], which wraps at π; a raw
+    /// [`Angle::signed_difference`], which wraps at π; a raw
     /// subtraction would read those two as `160°` apart instead of `20°`.
     #[must_use]
-    pub fn orientation(&self) -> AxialOrientation {
+    pub fn orientation(&self) -> Angle<Fold<2>> {
         axis_orientation(self.mu20, self.mu02, self.mu11)
     }
 
@@ -404,8 +404,8 @@ impl NormalizedMoments {
 /// half-angle `atan2` reads the same either way, since a uniform positive
 /// scale on all three arguments cancels.
 #[inline]
-pub(crate) fn axis_orientation(mu20: f64, mu02: f64, mu11: f64) -> AxialOrientation {
-    AxialOrientation::from_half_atan2(2.0 * mu11, mu20 - mu02)
+pub(crate) fn axis_orientation(mu20: f64, mu02: f64, mu11: f64) -> Angle<Fold<2>> {
+    Angle::from_half_atan2(2.0 * mu11, mu20 - mu02)
 }
 
 /// Eccentricity of the ellipse equivalent to a second-moment matrix, in

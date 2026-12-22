@@ -4,9 +4,9 @@ use core::fmt;
 
 use super::point::{Length, Point, Vector};
 use super::units::LengthUnit;
-use crate::AxialOrientation;
 use crate::Error;
 use crate::error::{ParameterError, Requirement, Value};
+use crate::{Angle, Fold};
 
 mod sealed {
     pub trait Sealed {}
@@ -98,7 +98,7 @@ pub struct Circle<U> {
 ///
 /// The semi-axes are finite with `semi_major >= semi_minor > 0`; equal
 /// semi-axes make a circle, whose orientation is arbitrary. The orientation
-/// is an [`AxialOrientation`], because an axis has no head and no tail. It
+/// is an [`Angle<Fold<2>>`], because an axis has no head and no tail. It
 /// is measured from `+x` towards `+y` of the frame the unit names, which
 /// for [`Pixels`](crate::Pixels) is the image's frame with `y` pointing
 /// down.
@@ -106,13 +106,13 @@ pub struct Circle<U> {
 /// # Example
 ///
 /// ```
-/// use fovea::{AxialOrientation, Ellipse, Length, Pixels, Point};
+/// use fovea::{Angle, Ellipse, Fold, Length, Pixels, Point};
 ///
 /// let e: Ellipse<Pixels> = Ellipse::try_new(
 ///     Point::new(50.0, 30.0),
 ///     Length::new(20.0),
 ///     Length::new(8.0),
-///     AxialOrientation::from_radians(0.6)?,
+///     Angle::<Fold<2>>::wrap_radians(0.6)?,
 /// )?;
 /// assert_eq!(e.semi_minor().get(), 8.0);
 ///
@@ -122,7 +122,7 @@ pub struct Circle<U> {
 ///     Point::new(50.0, 30.0),
 ///     Length::new(8.0),
 ///     Length::new(20.0),
-///     AxialOrientation::from_radians(0.6)?,
+///     Angle::<Fold<2>>::wrap_radians(0.6)?,
 /// );
 /// assert!(swapped.is_err());
 /// # Ok::<(), fovea::Error>(())
@@ -131,7 +131,7 @@ pub struct Ellipse<U> {
     center: Point<U>,
     semi_major: Length<U>,
     semi_minor: Length<U>,
-    orientation: AxialOrientation,
+    orientation: Angle<Fold<2>>,
 }
 
 impl<U: LengthUnit> Line<U> {
@@ -265,7 +265,7 @@ impl<U: LengthUnit> Ellipse<U> {
         center: Point<U>,
         semi_major: Length<U>,
         semi_minor: Length<U>,
-        orientation: AxialOrientation,
+        orientation: Angle<Fold<2>>,
     ) -> Result<Self, Error> {
         let (a, b) = (semi_major.get(), semi_minor.get());
         if !(b.is_finite() && b > 0.0) {
@@ -320,7 +320,7 @@ impl<U: LengthUnit> Ellipse<U> {
 
     /// The orientation of the major axis.
     #[must_use]
-    pub fn orientation(&self) -> AxialOrientation {
+    pub fn orientation(&self) -> Angle<Fold<2>> {
         self.orientation
     }
 
@@ -329,7 +329,7 @@ impl<U: LengthUnit> Ellipse<U> {
         center: Point<U>,
         semi_major: f64,
         semi_minor: f64,
-        orientation: AxialOrientation,
+        orientation: Angle<Fold<2>>,
     ) -> Self {
         debug_assert!(semi_major >= semi_minor && semi_minor > 0.0);
         Self {
@@ -547,8 +547,8 @@ mod tests {
         Point::new(x, y)
     }
 
-    fn axis(radians: f64) -> AxialOrientation {
-        AxialOrientation::from_radians(radians).unwrap()
+    fn axis(radians: f64) -> Angle<Fold<2>> {
+        Angle::<Fold<2>>::wrap_radians(radians).unwrap()
     }
 
     fn ellipse(cx: f64, cy: f64, a: f64, b: f64, phi: f64) -> Ellipse<Pixels> {

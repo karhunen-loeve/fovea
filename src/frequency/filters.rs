@@ -5,7 +5,7 @@ use super::engine::Cplx;
 use super::spectrum::{Spectrum, SpectrumSource};
 use super::units::{Bins, CyclesPerPixel, Frequency, FrequencyUnit};
 use crate::error::{ParameterError, Requirement, Value};
-use crate::{AxialOrientation, Error};
+use crate::{Angle, Error, Fold};
 use core::marker::PhantomData;
 
 use crate::geometry::PixelSpace;
@@ -738,7 +738,7 @@ impl Frequency<CyclesPerPixel> {
     /// on, since [`Spectrum::apply`] and [`Spectrum::filter`] visit one of
     /// the two, the one with a non-negative `fx`, except on the Nyquist
     /// column of an even width, which is visited at `fx = −0.5`. Angles are measured as
-    /// [`AxialOrientation`] measures them, from +x towards +y in the image.
+    /// [`Angle<Fold<2>>`] measures them, from +x towards +y in the image.
     ///
     /// The structures that make a frequency lie at right angles to it:
     /// vertical stripes have their frequencies on the horizontal axis.
@@ -755,11 +755,11 @@ impl Frequency<CyclesPerPixel> {
     /// assert!(Frequency::cycles_per_pixel(0.0, 0.0).axis().is_none());
     /// ```
     #[must_use]
-    pub fn axis(self) -> Option<AxialOrientation> {
+    pub fn axis(self) -> Option<Angle<Fold<2>>> {
         if self.fx() == 0.0 && self.fy() == 0.0 {
             return None;
         }
-        AxialOrientation::from_radians(self.fy().atan2(self.fx())).ok()
+        Angle::<Fold<2>>::wrap_radians(self.fy().atan2(self.fx())).ok()
     }
 }
 
@@ -1098,7 +1098,7 @@ mod tests {
         assert!(
             f.axis()
                 .unwrap()
-                .signed_difference(AxialOrientation::from_radians(0.0).unwrap())
+                .signed_difference(Angle::<Fold<2>>::wrap_radians(0.0).unwrap())
                 .abs()
                 .radians()
                 < 1e-15

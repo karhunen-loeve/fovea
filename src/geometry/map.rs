@@ -4,7 +4,7 @@ use super::compose::Compose;
 use super::elements::{Circle, Ellipse, Line, Segment};
 use super::point::{Length, Point, Vector};
 use super::units::LengthUnit;
-use crate::AxialOrientation;
+use crate::Angle;
 
 /// The seals of [`AffineMap`] and [`ConformalMap`]. Implemented in
 /// `affine.rs` for the four affine mappings, so the module is visible to
@@ -202,7 +202,7 @@ pub trait AffineMap: PlaneMap + sealed::Affine {
     /// # Example
     ///
     /// ```
-    /// use fovea::{AxialOrientation, Ellipse, Length, Millimeter, Pixels, Point};
+    /// use fovea::{Angle, Ellipse, Fold, Length, Millimeter, Pixels, Point};
     /// use fovea::geometry::{AffineMap, AxisScale};
     ///
     /// // A round hole of radius 100 px under a line-scan camera.
@@ -211,7 +211,7 @@ pub trait AffineMap: PlaneMap + sealed::Affine {
     ///     Point::new(0.0, 0.0),
     ///     Length::new(100.0),
     ///     Length::new(100.0),
-    ///     AxialOrientation::from_radians(0.0)?,
+    ///     Angle::<Fold<2>>::wrap_radians(0.0)?,
     /// )?;
     /// let on_part = scale.map_ellipse(hole).expect("millimetres per pixel keep the axes finite");
     /// assert!((on_part.semi_major().get() - 5.0).abs() < 1e-12);
@@ -253,7 +253,7 @@ pub trait AffineMap: PlaneMap + sealed::Affine {
             self.map_point(e.center()),
             Length::new(major),
             Length::new(minor.min(major)),
-            AxialOrientation::from_half_atan2(2.0 * sxy, sxx - syy),
+            Angle::from_half_atan2(2.0 * sxy, sxx - syy),
         )
         .ok()
     }

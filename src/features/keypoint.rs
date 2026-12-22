@@ -5,7 +5,7 @@ use core::cmp::Ordering;
 
 use crate::geometry::{PixelSpace, Pixels, Point};
 use crate::image::{Decimated, ScaleLevel};
-use crate::{Orientation, Sigma};
+use crate::{Angle, Fold, Sigma};
 
 // ─── Capability traits ──────────────────────────────────────────────────────
 
@@ -95,13 +95,13 @@ pub trait HasScale {
 
 /// A keypoint carrying a dominant gradient orientation.
 ///
-/// The angle is an [`Orientation`] — a **directed** angle modulo 2π, so a
+/// The angle is an [`Angle<Fold<1>>`] — a **directed** angle modulo 2π, so a
 /// feature pointing one way is distinct from one pointing the opposite way.
 /// The type, rather than a bare `f32`, is what states the modulus: it makes
 /// `==` mean "the same direction" and puts the seam-crossing subtraction in
-/// [`Orientation::signed_difference`] instead of at every call site that
+/// [`Angle::signed_difference`] instead of at every call site that
 /// compares two features' orientations. The undirected sibling —
-/// [`AxialOrientation`](crate::AxialOrientation), for quantities like a
+/// [`Angle<Fold<2>>`], for quantities like a
 /// region's major axis, where θ and θ + π are the same thing — is
 /// deliberately a different type.
 ///
@@ -119,12 +119,12 @@ pub trait HasScale {
 /// detector with its own keypoint type joins the same vocabulary:
 ///
 /// ```
-/// use fovea::{Pixels, Point, Orientation};
+/// use fovea::{Angle, Fold, Pixels, Point};
 /// use fovea::features::{HasOrientation, HasPosition};
 ///
 /// struct MyOrientedCorner {
 ///     at: Point<Pixels>,
-///     angle: Orientation,
+///     angle: Angle<Fold<1>>,
 /// }
 ///
 /// impl HasPosition for MyOrientedCorner {
@@ -136,7 +136,7 @@ pub trait HasScale {
 /// }
 ///
 /// impl HasOrientation for MyOrientedCorner {
-///     fn orientation(&self) -> Orientation {
+///     fn orientation(&self) -> Angle<Fold<1>> {
 ///         self.angle
 ///     }
 /// }
@@ -144,13 +144,13 @@ pub trait HasScale {
 /// // Built straight from a gradient vector — no wrapping, nothing to unwrap.
 /// let kp = MyOrientedCorner {
 ///     at: Point::new(1.0, 2.0),
-///     angle: Orientation::from_atan2(1.0, 1.0),
+///     angle: Angle::from_atan2(1.0, 1.0),
 /// };
-/// assert_eq!(kp.orientation(), Orientation::from_atan2(1.0, 1.0));
+/// assert_eq!(kp.orientation(), Angle::from_atan2(1.0, 1.0));
 /// ```
 pub trait HasOrientation {
     /// Returns the dominant gradient orientation, a directed angle.
-    fn orientation(&self) -> Orientation;
+    fn orientation(&self) -> Angle<Fold<1>>;
 }
 
 // ─── Corner ─────────────────────────────────────────────────────────────────

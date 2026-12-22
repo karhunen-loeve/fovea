@@ -10,7 +10,7 @@ use core::f64::consts::PI;
 use super::elements::{Circle, Ellipse, Line, Segment};
 use super::point::{Length, Point, Vector};
 use super::units::LengthUnit;
-use crate::{Angle, AxialOrientation};
+use crate::{Angle, Fold};
 
 fn dot<U>(a: Vector<U>, b: Vector<U>) -> f64 {
     a.x * b.x + a.y * b.y
@@ -123,7 +123,7 @@ impl<U: LengthUnit> Line<U> {
     ///
     /// A line and its [`reversed`](Self::reversed) twin share one axis. Two
     /// axes are compared with
-    /// [`signed_difference`](AxialOrientation::signed_difference), which
+    /// [`signed_difference`](Angle::signed_difference), which
     /// wraps at a half turn.
     ///
     /// # Example
@@ -137,11 +137,11 @@ impl<U: LengthUnit> Line<U> {
     /// # Ok::<(), fovea::Error>(())
     /// ```
     #[must_use]
-    pub fn axis(&self) -> AxialOrientation {
+    pub fn axis(&self) -> Angle<Fold<2>> {
         // The doubled angle of the unit direction, which a half turn leaves
         // unchanged; `from_half_atan2` halves it back into (−π/2, π/2].
         let d = self.direction();
-        AxialOrientation::from_half_atan2(2.0 * d.x * d.y, d.x * d.x - d.y * d.y)
+        Angle::from_half_atan2(2.0 * d.x * d.y, d.x * d.x - d.y * d.y)
     }
 
     /// Where the two lines meet, or `None` if they are parallel.
@@ -310,11 +310,11 @@ impl<U: LengthUnit> Ellipse<U> {
     /// # Example
     ///
     /// ```
-    /// use fovea::{AxialOrientation, Ellipse, Length, Pixels, Point};
+    /// use fovea::{Angle, Ellipse, Fold, Length, Pixels, Point};
     ///
     /// let e: Ellipse<Pixels> = Ellipse::try_new(
     ///     Point::new(0.0, 0.0), Length::new(20.0), Length::new(8.0),
-    ///     AxialOrientation::from_radians(0.0)?,
+    ///     Angle::<Fold<2>>::wrap_radians(0.0)?,
     /// )?;
     /// assert_eq!(e.distance(Point::new(25.0, 0.0)).get(), 5.0);
     /// assert_eq!(e.distance(Point::new(0.0, 3.0)).get(), 5.0);
@@ -336,11 +336,11 @@ impl<U: LengthUnit> Ellipse<U> {
     /// # Example
     ///
     /// ```
-    /// use fovea::{AxialOrientation, Ellipse, Length, Pixels, Point};
+    /// use fovea::{Angle, Ellipse, Fold, Length, Pixels, Point};
     ///
     /// let e: Ellipse<Pixels> = Ellipse::try_new(
     ///     Point::new(0.0, 0.0), Length::new(20.0), Length::new(8.0),
-    ///     AxialOrientation::from_radians(0.0)?,
+    ///     Angle::<Fold<2>>::wrap_radians(0.0)?,
     /// )?;
     /// assert_eq!(e.closest_point(Point::new(25.0, 0.0)), Point::new(20.0, 0.0));
     /// assert_eq!(e.closest_point(e.center()), Point::new(0.0, 8.0));
@@ -355,8 +355,8 @@ impl<U: LengthUnit> Ellipse<U> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::AxialOrientation;
     use crate::geometry::Pixels;
+    use crate::{Angle, Fold};
     use core::f64::consts::{FRAC_PI_2, TAU};
 
     fn px(x: f64, y: f64) -> Point<Pixels> {
@@ -372,7 +372,7 @@ mod tests {
             px(3.0, -2.0),
             Length::new(a),
             Length::new(b),
-            AxialOrientation::from_radians(phi).unwrap(),
+            Angle::<Fold<2>>::wrap_radians(phi).unwrap(),
         )
         .unwrap()
     }

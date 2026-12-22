@@ -20,6 +20,7 @@
 
 extern crate self as fovea;
 
+mod angle;
 mod common;
 mod internal;
 
@@ -158,9 +159,10 @@ pub mod frequency;
 pub mod guide;
 
 // ── Core vocabulary types (module-agnostic, kept at root) ────────────────────
+pub use angle::{Angle, DynFold, Fold, Isotropic, Period, Unwrapped, Wraps};
 pub use common::{
-    Angle, AxialOrientation, Coordinate, Extremum, OddWindowSide, Offset, Orientation,
-    PixelDistance, Rectangle, Sigma, SignedCoordinate, Size, Stride, Tolerance,
+    Coordinate, Extremum, OddWindowSide, Offset, PixelDistance, Rectangle, Sigma, SignedCoordinate,
+    Size, Stride, Tolerance,
 };
 pub use error::Error;
 pub use geometry::{
