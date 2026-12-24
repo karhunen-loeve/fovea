@@ -49,13 +49,14 @@
 //!
 //! Implement [`ResizeMethod`] to plug in your own algorithm. The only requirement is to
 //! fill `out` (pre-sized to the target dimensions) from `img`, and to return
-//! [`Error::EmptySource`] where `img` has no pixels and `out` has some. The pixel-level constraints
+//! [`EmptySource`] where `img` has no pixels and `out` has some. The pixel-level constraints
 //! live in each `impl` block, not in the trait itself, so you can express exactly the bounds
 //! your algorithm needs.
 
+use crate::Size;
+use crate::error::EmptySource;
 use crate::image::{Image, ImageView, ImageViewMut};
 use crate::pixel::{FromLinear, LinearPixel, LinearSpace, ZeroablePixel};
-use crate::{Error, Size};
 
 use super::interpolate::{Antialiased, AxisWeights, InterpolationKernel};
 #[cfg(doc)]
@@ -75,7 +76,7 @@ pub trait ResizeMethod<I: ImageView, O: ImageViewMut<Space = I::Space>> {
     ///
     /// # Errors
     ///
-    /// [`Error::EmptySource`] if `img` has no pixels and `out` has some.
+    /// [`EmptySource`] if `img` has no pixels and `out` has some.
     /// Implementations **must** report this case rather than read from the
     /// empty source, so that calling the method directly fails as the free
     /// [`resize_into`] does.
@@ -85,15 +86,16 @@ pub trait ResizeMethod<I: ImageView, O: ImageViewMut<Space = I::Space>> {
     /// # use fovea::image::Image;
     /// # use fovea::pixel::MonoF32;
     /// # use fovea::transform::{Bilinear, ResizeMethod};
-    /// # use fovea::{Error, Size};
+    /// # use fovea::Size;
+    /// # use fovea::error::EmptySource;
     /// let empty = Image::<MonoF32>::zero(0, 3);
     /// let mut out = Image::<MonoF32>::zero(4, 2);
     /// assert_eq!(
     ///     Bilinear.resize_into(&empty, &mut out),
-    ///     Err(Error::EmptySource(fovea::error::EmptySource { target: Size::new(4, 2) }))
+    ///     Err(EmptySource { target: Size::new(4, 2) })
     /// );
     /// ```
-    fn resize_into(&self, img: &I, out: &mut O) -> Result<(), Error>;
+    fn resize_into(&self, img: &I, out: &mut O) -> Result<(), EmptySource>;
 }
 
 /// Nearest Neighbor resizing method
@@ -112,7 +114,7 @@ where
     O: ImageViewMut<Space = I::Space>,
     I::Pixel: Into<O::Pixel> + Copy,
 {
-    fn resize_into(&self, img: &I, out: &mut O) -> Result<(), Error> {
+    fn resize_into(&self, img: &I, out: &mut O) -> Result<(), EmptySource> {
         resize_nearest_neighbor_into(img, out)
     }
 }
@@ -129,7 +131,7 @@ where
     Q: LinearPixel<Accumulator = Q>,
     O::Pixel: FromLinear<Q>,
 {
-    fn resize_into(&self, img: &I, out: &mut O) -> Result<(), Error> {
+    fn resize_into(&self, img: &I, out: &mut O) -> Result<(), EmptySource> {
         resize_separable_into(self, img, out, false)
     }
 }
@@ -144,7 +146,7 @@ where
     Q: LinearPixel<Accumulator = Q>,
     O::Pixel: FromLinear<Q>,
 {
-    fn resize_into(&self, img: &I, out: &mut O) -> Result<(), Error> {
+    fn resize_into(&self, img: &I, out: &mut O) -> Result<(), EmptySource> {
         resize_separable_into(&self.0, img, out, true)
     }
 }
@@ -212,7 +214,7 @@ where
 /// # Ok::<(), fovea::Error>(())
 /// ```
 ///
-pub fn resize_into<I, O, M>(img: &I, out: &mut O, method: M) -> Result<(), Error>
+pub fn resize_into<I, O, M>(img: &I, out: &mut O, method: M) -> Result<(), EmptySource>
 where
     I: ImageView,
     O: ImageViewMut<Space = I::Space>,
@@ -234,7 +236,7 @@ where
 ///
 /// # Errors
 ///
-/// [`Error::EmptySource`] if `img` has no pixels and `new_size` has some:
+/// [`EmptySource`] if `img` has no pixels and `new_size` has some:
 /// there is no sample to resize from.
 ///
 /// # Example
@@ -249,7 +251,11 @@ where
 /// assert_eq!(dst.height(), 240);
 /// # Ok::<(), fovea::Error>(())
 /// ```
-pub fn resize<I, P, M>(img: &I, new_size: Size, method: M) -> Result<Image<P, I::Space>, Error>
+pub fn resize<I, P, M>(
+    img: &I,
+    new_size: Size,
+    method: M,
+) -> Result<Image<P, I::Space>, EmptySource>
 where
     I: ImageView,
     P: ZeroablePixel,
@@ -261,7 +267,7 @@ where
     Ok(out)
 }
 
-fn resize_nearest_neighbor_into<I, O>(img: &I, out: &mut O) -> Result<(), Error>
+fn resize_nearest_neighbor_into<I, O>(img: &I, out: &mut O) -> Result<(), EmptySource>
 where
     I: ImageView,
     O: ImageViewMut<Space = I::Space>,
@@ -287,12 +293,10 @@ where
 }
 
 /// An empty source has no sample to fill a target with pixels from.
-fn source_not_empty(src: Size, dst: Size) -> Result<(), Error> {
+fn source_not_empty(src: Size, dst: Size) -> Result<(), EmptySource> {
     let empty = |size: Size| size.width == 0 || size.height == 0;
     if empty(src) && !empty(dst) {
-        return Err(Error::EmptySource(crate::error::EmptySource {
-            target: dst,
-        }));
+        return Err(EmptySource { target: dst });
     }
     Ok(())
 }
@@ -304,7 +308,7 @@ fn resize_separable_into<K, I, O, Q>(
     img: &I,
     out: &mut O,
     widen: bool,
-) -> Result<(), Error>
+) -> Result<(), EmptySource>
 where
     K: InterpolationKernel,
     I: ImageView,
@@ -349,6 +353,7 @@ where
 #[cfg(test)]
 mod tests {
     use crate::Rectangle;
+    use crate::error::EmptySource;
     use crate::image::{Image, ImageView, SubView, SubViewMut};
     use crate::pixel::{
         Bgr8, Bgr10, Bgr12, Bgr14, Bgr16, Bgr32, Bgr64, BgrF32, BgrF64, Bgra8, Bgra10, Bgra12,
@@ -366,21 +371,15 @@ mod tests {
         let target = crate::Size::new(4, 2);
         assert_eq!(
             resize::<_, MonoF32, _>(&empty, target, Bilinear),
-            Err(crate::Error::EmptySource(crate::error::EmptySource {
-                target
-            }))
+            Err(EmptySource { target })
         );
         let mut out = Image::<MonoF32>::zero(4, 2);
         assert_eq!(
             resize_into(&empty, &mut out, NearestNeighbor),
-            Err(crate::Error::EmptySource(crate::error::EmptySource {
-                target
-            }))
+            Err(EmptySource { target })
         );
         // The trait methods report it too, rather than panic.
-        let err = Err(crate::Error::EmptySource(crate::error::EmptySource {
-            target,
-        }));
+        let err = Err(EmptySource { target });
         assert_eq!(NearestNeighbor.resize_into(&empty, &mut out), err);
         assert_eq!(Bilinear.resize_into(&empty, &mut out), err);
         assert_eq!(Antialiased(Lanczos3).resize_into(&empty, &mut out), err);

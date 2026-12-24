@@ -146,7 +146,7 @@ pub use strategy::{BinIndex, BinningStrategy, CustomBins, LinearBins, NaturalBin
 pub use equalize::{equalization_lut, equalize_image, equalize_image_into};
 pub use otsu::{otsu_binary_mask, otsu_threshold};
 
-use crate::Error;
+use crate::error::ParameterError;
 use crate::image::RasterImage;
 use crate::pixel::{ChannelwiseMath, HomogeneousPixel};
 
@@ -184,15 +184,15 @@ pub trait HistogramOutput<S, V>: Sized {
     /// supplied channel count and panic otherwise.
     fn collect(
         channel_count: usize,
-        compute: impl FnMut(usize) -> Result<Histogram<S, V>, Error>,
-    ) -> Result<Self, Error>;
+        compute: impl FnMut(usize) -> Result<Histogram<S, V>, ParameterError>,
+    ) -> Result<Self, ParameterError>;
 }
 
 impl<S, V> HistogramOutput<S, V> for Histogram<S, V> {
     fn collect(
         channel_count: usize,
-        mut compute: impl FnMut(usize) -> Result<Histogram<S, V>, Error>,
-    ) -> Result<Self, Error> {
+        mut compute: impl FnMut(usize) -> Result<Histogram<S, V>, ParameterError>,
+    ) -> Result<Self, ParameterError> {
         assert_eq!(
             channel_count, 1,
             "histogram() called with output type `Histogram<S, V>` on a pixel with {} \
@@ -206,8 +206,8 @@ impl<S, V> HistogramOutput<S, V> for Histogram<S, V> {
 impl<S, V> HistogramOutput<S, V> for Vec<Histogram<S, V>> {
     fn collect(
         channel_count: usize,
-        mut compute: impl FnMut(usize) -> Result<Histogram<S, V>, Error>,
-    ) -> Result<Self, Error> {
+        mut compute: impl FnMut(usize) -> Result<Histogram<S, V>, ParameterError>,
+    ) -> Result<Self, ParameterError> {
         let mut out = Vec::with_capacity(channel_count);
         for c in 0..channel_count {
             out.push(compute(c)?);
@@ -219,8 +219,8 @@ impl<S, V> HistogramOutput<S, V> for Vec<Histogram<S, V>> {
 impl<S, V, const N: usize> HistogramOutput<S, V> for [Histogram<S, V>; N] {
     fn collect(
         channel_count: usize,
-        mut compute: impl FnMut(usize) -> Result<Histogram<S, V>, Error>,
-    ) -> Result<Self, Error> {
+        mut compute: impl FnMut(usize) -> Result<Histogram<S, V>, ParameterError>,
+    ) -> Result<Self, ParameterError> {
         assert_eq!(
             channel_count, N,
             "histogram() called with output type `[Histogram<S, V>; {}]` on a pixel with \
@@ -270,7 +270,7 @@ impl<S, V, const N: usize> HistogramOutput<S, V> for [Histogram<S, V>; N] {
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidParameter`] if `strategy.validate()`
+/// Returns [`ParameterError`] if `strategy.validate()`
 /// rejects the strategy's own configuration (Tier 2).
 /// Validation runs once before any per-pixel work.
 ///
@@ -283,7 +283,10 @@ impl<S, V, const N: usize> HistogramOutput<S, V> for [Histogram<S, V>; N] {
 /// # Examples
 ///
 /// See the module-level documentation for end-to-end examples.
-pub fn histogram<P, S, O>(image: &impl RasterImage<Pixel = P>, strategy: &S) -> Result<O, Error>
+pub fn histogram<P, S, O>(
+    image: &impl RasterImage<Pixel = P>,
+    strategy: &S,
+) -> Result<O, ParameterError>
 where
     P: ChannelwiseMath,
     S: BinningStrategy<P::Channel> + Clone,
@@ -489,7 +492,7 @@ mod tests {
         };
         let r: Result<Histogram<LinearBins, f32>, _> = histogram(&img, &bad);
         match r {
-            Err(Error::InvalidParameter(_)) => {}
+            Err(_) => {}
             other => panic!("expected InvalidParameter, got {:?}", other),
         }
     }
@@ -499,7 +502,7 @@ mod tests {
         let img = Image::from_vec(1, 1, vec![MonoF32::new(0.0)]).unwrap();
         let bad = CustomBins { edges: vec![1.0] };
         let r: Result<Histogram<CustomBins, f32>, _> = histogram(&img, &bad);
-        assert!(matches!(r, Err(Error::InvalidParameter(_))));
+        assert!(r.is_err());
     }
 
     // ── ROI: SubView counts only the selected region ────────────────────────

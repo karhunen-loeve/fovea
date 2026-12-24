@@ -79,7 +79,6 @@ use core::marker::PhantomData;
 use std::ops::Sub as StdSub;
 
 use super::fold::{FoldItem, FoldOp, fold_neighborhood_into};
-use crate::Coordinate;
 use crate::border::Skip;
 use crate::common::Extremum;
 use crate::error::Error;
@@ -88,6 +87,54 @@ use crate::image::{ImageView, ImageViewMut, RasterImage, RasterImageMut};
 use crate::pixel::{
     Array, ChannelwiseMath, HomogeneousPixel, LinearChannel, MonoF32, ZeroablePixel,
 };
+use crate::{Coordinate, Size};
+
+/// Why a template could not be matched against an image.
+///
+/// Returned by [`match_template`], [`match_template_into`] and
+/// [`MatchMethod::match_into`]. The sizes are data (a template is
+/// often a crop the user drew), so each of these is an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TemplateMatchError {
+    /// The template has zero width or height, so no score is defined.
+    EmptyTemplate {
+        /// The dimensions of the degenerate template.
+        template_size: Size,
+    },
+    /// The template is larger than the image in one or both dimensions.
+    TemplateTooLarge {
+        /// The dimensions of the source image.
+        image_size: Size,
+        /// The dimensions of the template that does not fit.
+        template_size: Size,
+    },
+}
+
+impl From<TemplateMatchError> for Error {
+    fn from(e: TemplateMatchError) -> Self {
+        match e {
+            TemplateMatchError::EmptyTemplate { template_size } => {
+                Error::EmptyTemplate { template_size }
+            }
+            TemplateMatchError::TemplateTooLarge {
+                image_size,
+                template_size,
+            } => Error::TemplateTooLarge {
+                image_size,
+                template_size,
+            },
+        }
+    }
+}
+
+impl core::fmt::Display for TemplateMatchError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // One wording per failure: that of the crate-wide error.
+        Error::from(*self).fmt(f)
+    }
+}
+
+impl std::error::Error for TemplateMatchError {}
 
 // ─── ScorePolarity and MatchMethod traits ────────────────────────────────────
 
@@ -133,7 +180,7 @@ pub trait MatchMethod<I: ImageView, T: ImageView, O: ImageViewMut<Space = I::Spa
     /// Implementations **must** preflight via
     /// `match_template_preflight` (or perform the equivalent checks)
     /// before doing any subtraction on dimensions. Returning
-    /// [`Error::TemplateTooLarge`] for oversized templates is
+    /// [`TemplateMatchError::TemplateTooLarge`] for oversized templates is
     /// mandatory so that direct callers of the trait method cannot
     /// reintroduce the wrap/panic behaviour that the
     /// [`match_template_into`] wrapper guards against.
@@ -142,7 +189,8 @@ pub trait MatchMethod<I: ImageView, T: ImageView, O: ImageViewMut<Space = I::Spa
     ///
     /// Panics if `output` dimensions do not match the expected score
     /// map size (programmer precondition — Tier 3).
-    fn match_into(&self, image: &I, template: &T, output: &mut O) -> Result<(), Error>;
+    fn match_into(&self, image: &I, template: &T, output: &mut O)
+    -> Result<(), TemplateMatchError>;
 }
 
 /// Shared preflight used by [`match_template_into`] **and** by every
@@ -155,27 +203,30 @@ pub trait MatchMethod<I: ImageView, T: ImageView, O: ImageViewMut<Space = I::Spa
 ///
 /// # Errors
 ///
-/// - [`Error::EmptyTemplate`] if the template has zero width or height —
+/// - [`TemplateMatchError::EmptyTemplate`] if the template has zero width or height —
 ///   a degenerate template (for example an empty user crop) is a property
 ///   of the template data, not a locally decidable caller contract.
-/// - [`Error::TemplateTooLarge`] if the template does not fit in `image`
+/// - [`TemplateMatchError::TemplateTooLarge`] if the template does not fit in `image`
 ///   along either axis.
 ///
 /// Both are Tier-2 (data-dependent) failures: the template is an image
 /// value that typically originates outside the caller's code.
 #[inline]
-pub(super) fn match_template_preflight<I, T>(image: &I, template: &T) -> Result<(), Error>
+pub(super) fn match_template_preflight<I, T>(
+    image: &I,
+    template: &T,
+) -> Result<(), TemplateMatchError>
 where
     I: ImageView,
     T: ImageView,
 {
     if template.width() == 0 || template.height() == 0 {
-        return Err(Error::EmptyTemplate {
+        return Err(TemplateMatchError::EmptyTemplate {
             template_size: template.size(),
         });
     }
     if template.width() > image.width() || template.height() > image.height() {
-        return Err(Error::TemplateTooLarge {
+        return Err(TemplateMatchError::TemplateTooLarge {
             image_size: image.size(),
             template_size: template.size(),
         });
@@ -191,8 +242,8 @@ where
 ///
 /// # Errors
 ///
-/// - [`Error::EmptyTemplate`] if the template has zero width or height.
-/// - [`Error::TemplateTooLarge`] if the template does not fit inside
+/// - [`TemplateMatchError::EmptyTemplate`] if the template has zero width or height.
+/// - [`TemplateMatchError::TemplateTooLarge`] if the template does not fit inside
 ///   `image`.
 ///
 /// Both are data-dependent failures (Tier 2): the template is an image
@@ -207,7 +258,7 @@ pub fn match_template_into<I, T, O, M>(
     template: &T,
     output: &mut O,
     method: M,
-) -> Result<(), Error>
+) -> Result<(), TemplateMatchError>
 where
     I: ImageView,
     T: ImageView,
@@ -225,8 +276,8 @@ where
 ///
 /// # Errors
 ///
-/// - [`Error::EmptyTemplate`] if the template has zero width or height.
-/// - [`Error::TemplateTooLarge`] if the template is larger than the image
+/// - [`TemplateMatchError::EmptyTemplate`] if the template has zero width or height.
+/// - [`TemplateMatchError::TemplateTooLarge`] if the template is larger than the image
 ///   in either dimension.
 ///
 /// Both are data-dependent failures (Tier 2): the template is an image
@@ -248,7 +299,7 @@ pub fn match_template<I, T, S, M>(
     image: &I,
     template: &T,
     method: M,
-) -> Result<Image<S, I::Space>, Error>
+) -> Result<Image<S, I::Space>, TemplateMatchError>
 where
     I: ImageView,
     T: ImageView,
@@ -427,7 +478,12 @@ where
         + StdSub<Output = <I::Pixel as HomogeneousPixel>::Channel>
         + LinearChannel<f32, Accumulator = f32>,
 {
-    fn match_into(&self, image: &I, template: &T, output: &mut O) -> Result<(), Error> {
+    fn match_into(
+        &self,
+        image: &I,
+        template: &T,
+        output: &mut O,
+    ) -> Result<(), TemplateMatchError> {
         match_template_preflight(image, template)?;
         let expected_w = image.width() - template.width() + 1;
         let expected_h = image.height() - template.height() + 1;
@@ -508,7 +564,12 @@ where
         PartialOrd + StdSub<Output = <I::Pixel as HomogeneousPixel>::Channel> + LinearChannel<f32>,
     <<I::Pixel as HomogeneousPixel>::Channel as LinearChannel<f32>>::Accumulator: Into<f64>,
 {
-    fn match_into(&self, image: &I, template: &T, output: &mut O) -> Result<(), Error> {
+    fn match_into(
+        &self,
+        image: &I,
+        template: &T,
+        output: &mut O,
+    ) -> Result<(), TemplateMatchError> {
         match_template_preflight(image, template)?;
         let expected_w = image.width() - template.width() + 1;
         let expected_h = image.height() - template.height() + 1;
@@ -719,7 +780,12 @@ where
     <I::Pixel as HomogeneousPixel>::Channel: LinearChannel<f32>,
     <<I::Pixel as HomogeneousPixel>::Channel as LinearChannel<f32>>::Accumulator: Into<f64>,
 {
-    fn match_into(&self, image: &I, template: &T, output: &mut O) -> Result<(), Error> {
+    fn match_into(
+        &self,
+        image: &I,
+        template: &T,
+        output: &mut O,
+    ) -> Result<(), TemplateMatchError> {
         match_template_preflight(image, template)?;
         let tw = template.width();
         let th = template.height();
@@ -945,7 +1011,10 @@ mod tests {
         let template = Image::fill(5, 5, Mono8::new(0));
         let mut output: Image<MonoF32> = Image::fill(1, 1, MonoF32(0.0));
         let res = MatchMethod::match_into(&SAD, &image, &template, &mut output);
-        assert!(matches!(res, Err(Error::TemplateTooLarge { .. })));
+        assert!(matches!(
+            res,
+            Err(TemplateMatchError::TemplateTooLarge { .. })
+        ));
     }
 
     #[test]
@@ -954,7 +1023,10 @@ mod tests {
         let template = Image::fill(5, 5, Mono8::new(0));
         let mut output: Image<MonoF32> = Image::fill(1, 1, MonoF32(0.0));
         let res = MatchMethod::match_into(&SSD, &image, &template, &mut output);
-        assert!(matches!(res, Err(Error::TemplateTooLarge { .. })));
+        assert!(matches!(
+            res,
+            Err(TemplateMatchError::TemplateTooLarge { .. })
+        ));
     }
 
     #[test]
@@ -963,7 +1035,10 @@ mod tests {
         let template = Image::fill(5, 5, Mono8::new(0));
         let mut output: Image<MonoF32> = Image::fill(1, 1, MonoF32(0.0));
         let res = MatchMethod::match_into(&NCC, &image, &template, &mut output);
-        assert!(matches!(res, Err(Error::TemplateTooLarge { .. })));
+        assert!(matches!(
+            res,
+            Err(TemplateMatchError::TemplateTooLarge { .. })
+        ));
     }
 
     #[test]
@@ -1001,7 +1076,10 @@ mod tests {
         let template = Image::fill(5, 5, Mono8::new(0));
         let mut output = Image::<MonoF32>::zero(1, 1);
         let err = match_template_into(&image, &template, &mut output, SAD);
-        assert!(matches!(err, Err(Error::TemplateTooLarge { .. })));
+        assert!(matches!(
+            err,
+            Err(TemplateMatchError::TemplateTooLarge { .. })
+        ));
     }
 
     #[test]
@@ -1159,7 +1237,7 @@ mod tests {
         let result = match_template(&image, &template, SAD);
         assert_eq!(
             result.unwrap_err(),
-            Error::EmptyTemplate {
+            TemplateMatchError::EmptyTemplate {
                 template_size: Size::new(0, 3),
             }
         );

@@ -94,6 +94,50 @@ use crate::error::{Error, ParameterError, Requirement, Value};
 use crate::pixel::bayer::BayerPixel;
 use crate::pixel::{OriginInvariantPixel, PlainChannel, PlainPixel, ZeroablePixel};
 
+/// Why a strided buffer cannot be viewed as an image.
+///
+/// Returned by [`ImageRef::from_strided`] and
+/// [`ImageRefMut::from_strided`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum StridedError {
+    /// The stride is smaller than the width.
+    InvalidParameter(ParameterError),
+    /// The buffer ends before the last pixel of the last row.
+    LengthMismatch(LengthMismatch),
+}
+
+impl From<ParameterError> for StridedError {
+    #[inline]
+    fn from(e: ParameterError) -> Self {
+        StridedError::InvalidParameter(e)
+    }
+}
+
+impl From<LengthMismatch> for StridedError {
+    #[inline]
+    fn from(e: LengthMismatch) -> Self {
+        StridedError::LengthMismatch(e)
+    }
+}
+
+impl From<StridedError> for Error {
+    fn from(e: StridedError) -> Self {
+        match e {
+            StridedError::InvalidParameter(e) => Error::InvalidParameter(e),
+            StridedError::LengthMismatch(e) => Error::LengthMismatch(e),
+        }
+    }
+}
+
+impl core::fmt::Display for StridedError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // One wording per failure: that of the crate-wide error.
+        Error::from(*self).fmt(f)
+    }
+}
+
+impl std::error::Error for StridedError {}
+
 /// Sealed helper — compile-time gate for zero-copy byte reinterpretation.
 trait AssertByteAligned: PlainPixel {
     const _ASSERT: () = assert!(
@@ -745,20 +789,21 @@ impl<P: PlainPixel> RowStride<P> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] with [`Requirement::MultipleOf`] the size
+    /// [`ParameterError`] with [`Requirement::MultipleOf`] the size
     /// of `P` when `n` bytes do not hold a whole number of pixels. Every row
     /// after the first would then start inside a pixel, and the buffer
     /// cannot be read as pixels of `P` at all.
-    pub fn bytes(n: usize) -> Result<Self, Error> {
+    pub fn bytes(n: usize) -> Result<Self, ParameterError> {
         let () = <P as PlainChannel>::_ASSERT_SIZE;
         let size = <P as PlainChannel>::SIZE;
         if n % size == 0 {
             Ok(Self::pixels(n / size))
         } else {
-            Err(
-                ParameterError::new("row stride", Requirement::MultipleOf(size), Value::Usize(n))
-                    .into(),
-            )
+            Err(ParameterError::new(
+                "row stride",
+                Requirement::MultipleOf(size),
+                Value::Usize(n),
+            ))
         }
     }
 }
@@ -797,7 +842,12 @@ impl<P> fmt::Debug for RowStride<P> {
 /// its padding, as camera planes often do. The rule holds for a view zero
 /// pixels wide as well, so that every row it hands out, though empty,
 /// starts inside the buffer.
-fn check_strided(width: usize, height: usize, stride: usize, len: usize) -> Result<(), Error> {
+fn check_strided(
+    width: usize,
+    height: usize,
+    stride: usize,
+    len: usize,
+) -> Result<(), StridedError> {
     if stride < width {
         return Err(ParameterError::new(
             "row stride",
@@ -917,10 +967,10 @@ impl<'a, T> ImageRef<'a, T, Pixels> {
     ///
     /// # Errors
     ///
-    /// - [`Error::InvalidParameter`] with [`Requirement::AtLeast`] the width
+    /// - [`StridedError::InvalidParameter`] with [`Requirement::AtLeast`] the width
     ///   when `row_stride` is smaller than `width`, so that rows would
     ///   overlap.
-    /// - [`Error::LengthMismatch`] when `data` ends before the last pixel of
+    /// - [`StridedError::LengthMismatch`] when `data` ends before the last pixel of
     ///   the last row; `expected` is the length the view needs,
     ///   `(height - 1) * row_stride + width`, or `usize::MAX` when that
     ///   overflows.
@@ -945,7 +995,7 @@ impl<'a, T> ImageRef<'a, T, Pixels> {
         height: usize,
         row_stride: RowStride<T>,
         data: &'a [T],
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, StridedError> {
         check_strided(width, height, row_stride.get(), data.len())?;
         Ok(Self {
             size: Size::new(width, height),
@@ -1163,10 +1213,10 @@ impl<'a, T> ImageRefMut<'a, T, Pixels> {
     ///
     /// # Errors
     ///
-    /// - [`Error::InvalidParameter`] with [`Requirement::AtLeast`] the width
+    /// - [`StridedError::InvalidParameter`] with [`Requirement::AtLeast`] the width
     ///   when `row_stride` is smaller than `width`, so that rows would
     ///   overlap.
-    /// - [`Error::LengthMismatch`] when `data` ends before the last pixel of
+    /// - [`StridedError::LengthMismatch`] when `data` ends before the last pixel of
     ///   the last row; `expected` is the length the view needs,
     ///   `(height - 1) * row_stride + width`, or `usize::MAX` when that
     ///   overflows.
@@ -1193,7 +1243,7 @@ impl<'a, T> ImageRefMut<'a, T, Pixels> {
         height: usize,
         row_stride: RowStride<T>,
         data: &'a mut [T],
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, StridedError> {
         check_strided(width, height, row_stride.get(), data.len())?;
         // The invariant the accessors rely on holds: `data` is a live,
         // exclusive borrow of `data_len` elements for `'a`, every pixel of
@@ -3869,7 +3919,7 @@ mod tests {
     #[test]
     fn from_strided_rejects_a_buffer_that_ends_early() {
         let mut data = padded_3x3();
-        let short = Some(Error::LengthMismatch(LengthMismatch {
+        let short = Some(StridedError::LengthMismatch(LengthMismatch {
             expected: 11,
             actual: 10,
         }));
@@ -3886,7 +3936,7 @@ mod tests {
     #[test]
     fn from_strided_rejects_overlapping_rows() {
         let mut data = [0u8; 12];
-        let overlap = Some(Error::from(ParameterError::new(
+        let overlap = Some(StridedError::from(ParameterError::new(
             "row stride",
             Requirement::AtLeast(3),
             Value::Usize(2),
@@ -3906,7 +3956,7 @@ mod tests {
         let data = [0u8; 4];
         assert_eq!(
             ImageRef::from_strided(2, 3, RowStride::pixels(usize::MAX), &data).err(),
-            Some(Error::LengthMismatch(LengthMismatch {
+            Some(StridedError::LengthMismatch(LengthMismatch {
                 expected: usize::MAX,
                 actual: 4,
             }))
@@ -3924,7 +3974,7 @@ mod tests {
         assert_eq!(view.row(3), &[] as &[u8]);
         assert_eq!(
             ImageRef::from_strided(0, 4, RowStride::pixels(5), &data).err(),
-            Some(Error::LengthMismatch(LengthMismatch {
+            Some(StridedError::LengthMismatch(LengthMismatch {
                 expected: 15,
                 actual: 0,
             }))
@@ -3964,11 +4014,11 @@ mod tests {
         assert_eq!(RowStride::<Rgb8>::bytes(12).unwrap().get(), 4);
         assert_eq!(
             RowStride::<Mono16>::bytes(15).err(),
-            Some(Error::from(ParameterError::new(
+            Some(ParameterError::new(
                 "row stride",
                 Requirement::MultipleOf(2),
                 Value::Usize(15),
-            )))
+            ))
         );
         assert_eq!(format!("{stride:?}"), "RowStride { pixels: 8 }");
     }

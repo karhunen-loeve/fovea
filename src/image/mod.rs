@@ -60,10 +60,10 @@ pub use neighborhood::{
     Kernel, Kernel3x3, Kernel3x3i, Kernel5x5, Kernel5x5i, Kernel7x7, Mask, Mask3x3, Mask5x5,
     Neighborhood, PositionsIter,
 };
-pub use planar::ImagePlanes;
+pub use planar::{ImagePlanes, PlanesError};
 pub use pyramid::{
-    Decimated, Dyadic, LevelChain, OriginOffset, PlacedImage, PlacedPyramid, Pyramid, PyramidLevel,
-    ScaleLevel, ScaledImage, ScaledPyramid,
+    Decimated, Dyadic, LevelChain, OriginOffset, PlacedImage, PlacedPyramid, Pyramid, PyramidError,
+    PyramidLevel, ScaleLevel, ScaledImage, ScaledPyramid,
 };
 pub use separable::{
     GaussianKernel1D, MAX_RADIUS, SeparableKernel, SeparableWeights, gaussian_kernel_1d,
@@ -71,7 +71,7 @@ pub use separable::{
 };
 pub use sequential::{
     ContiguousImage, ContiguousImageMut, Image, ImageArray, ImageRef, ImageRefMut, PlainImage,
-    PlainImageMut, RowStride,
+    PlainImageMut, RowStride, StridedError,
 };
 pub use tiles::{
     BayerSubView, BayerSubViewMut, EnumeratePositions, IntoTilesMut, SlidingWindow,

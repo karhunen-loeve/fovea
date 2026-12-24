@@ -5,8 +5,8 @@
 //! not negative, at least the estimator's minimum of them positive, and
 //! every point finite; `fit` checks all of that before calling.
 
+use super::FitError;
 use crate::Angle;
-use crate::Error;
 use crate::geometry::{Circle, Ellipse, Length, LengthUnit, Line, Point, Vector};
 
 /// The weighted centroid of `points`.
@@ -33,7 +33,7 @@ fn centroid<U: LengthUnit>(points: &[Point<U>], weights: &[f64]) -> (f64, f64, f
 pub(super) fn fit_line<U: LengthUnit>(
     points: &[Point<U>],
     weights: &[f64],
-) -> Result<Line<U>, Error> {
+) -> Result<Line<U>, FitError> {
     let (_, cx, cy) = centroid(points, weights);
     let (mut sxx, mut syy, mut sxy) = (0.0, 0.0, 0.0);
     for (p, &w) in points.iter().zip(weights) {
@@ -46,7 +46,7 @@ pub(super) fn fit_line<U: LengthUnit>(
     // Spreads beyond about 1e154 overflow the scatter; like the circle and
     // the ellipse, such points give no element rather than a NaN one.
     if half_gap == 0.0 || !(sxx.is_finite() && syy.is_finite() && half_gap.is_finite()) {
-        return Err(Error::DegeneratePoints);
+        return Err(FitError::DegeneratePoints);
     }
     let lambda = 0.5 * (sxx + syy) + half_gap;
     let (u, v) = ((sxy, lambda - sxx), (lambda - syy, sxy));
@@ -77,7 +77,7 @@ pub(super) fn fit_line<U: LengthUnit>(
 pub(super) fn fit_circle<U: LengthUnit>(
     points: &[Point<U>],
     weights: &[f64],
-) -> Result<Circle<U>, Error> {
+) -> Result<Circle<U>, FitError> {
     let (sw, cx, cy) = centroid(points, weights);
     let (mut mxx, mut myy, mut mxy, mut mxz, mut myz, mut mzz) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     for (p, &w) in points.iter().zip(weights) {
@@ -124,7 +124,7 @@ pub(super) fn fit_circle<U: LengthUnit>(
     let uy = (myz * (mxx - x) - mxz * mxy) / det / 2.0;
     let r = (ux * ux + uy * uy + mz).sqrt();
     if !(ux.is_finite() && uy.is_finite() && r.is_finite() && r > 0.0) {
-        return Err(Error::DegeneratePoints);
+        return Err(FitError::DegeneratePoints);
     }
     Ok(Circle::from_parts(
         Point::new(ux + cx, uy + cy),
@@ -221,7 +221,7 @@ fn null_vector(m: &M3, mu: f64) -> Option<[f64; 3]> {
 pub(super) fn fit_ellipse<U: LengthUnit>(
     points: &[Point<U>],
     weights: &[f64],
-) -> Result<Ellipse<U>, Error> {
+) -> Result<Ellipse<U>, FitError> {
     let (sw, cx, cy) = centroid(points, weights);
     let spread = points
         .iter()
@@ -230,7 +230,7 @@ pub(super) fn fit_ellipse<U: LengthUnit>(
         .sum::<f64>()
         / sw;
     if spread.is_nan() || spread <= 0.0 {
-        return Err(Error::DegeneratePoints);
+        return Err(FitError::DegeneratePoints);
     }
     let scale = spread.sqrt();
 
@@ -247,7 +247,7 @@ pub(super) fn fit_ellipse<U: LengthUnit>(
             }
         }
     }
-    let s3_inv = inverse3(&s3).ok_or(Error::DegeneratePoints)?;
+    let s3_inv = inverse3(&s3).ok_or(FitError::DegeneratePoints)?;
     // T = −S3⁻¹·S2ᵀ expresses the linear part (D, E, F) through the
     // quadratic part (A, B, C).
     let mut t = [[0.0; 3]; 3];
@@ -289,7 +289,7 @@ pub(super) fn fit_ellipse<U: LengthUnit>(
             best = Some((mu, v));
         }
     }
-    let (_, [mut a, mut b, mut c]) = best.ok_or(Error::DegeneratePoints)?;
+    let (_, [mut a, mut b, mut c]) = best.ok_or(FitError::DegeneratePoints)?;
     let lin: [f64; 3] = core::array::from_fn(|i| t[i][0] * a + t[i][1] * b + t[i][2] * c);
     let (d, e, f) = (lin[0], lin[1], lin[2]);
 
@@ -304,14 +304,14 @@ pub(super) fn fit_ellipse<U: LengthUnit>(
     let (small, large) = ((a + c - gap) / 2.0, (a + c + gap) / 2.0);
     let is_real_ellipse = f0 < 0.0 && small > 0.0;
     if !is_real_ellipse {
-        return Err(Error::DegeneratePoints);
+        return Err(FitError::DegeneratePoints);
     }
     let semi_major = (-f0 / small).sqrt() * scale;
     let semi_minor = (-f0 / large).sqrt() * scale;
     let center = Point::new(x0 * scale + cx, y0 * scale + cy);
     let finite = center.x.is_finite() && center.y.is_finite() && semi_major.is_finite();
     if !finite || semi_minor.is_nan() || semi_minor <= 0.0 {
-        return Err(Error::DegeneratePoints);
+        return Err(FitError::DegeneratePoints);
     }
     // The eigenvector of the larger eigenvalue of [[A, B/2], [B/2, C]] lies
     // at ½·atan2(B, A − C) and is the minor axis; the major axis is a

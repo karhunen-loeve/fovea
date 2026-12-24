@@ -1,6 +1,7 @@
 //! Remapping an image through a mapping of the plane: rectification and
 //! lens correction.
 
+use crate::error::EmptySource;
 use core::marker::PhantomData;
 
 use crate::analyze::sampling::{MAX_POSITION, sample};
@@ -9,7 +10,7 @@ use crate::geometry::{PixelSpace, Point, SourceLookup};
 use crate::image::{Image, ImageView};
 use crate::pixel::{FromLinear, LinearPixel, LinearSpace};
 use crate::transform::{InterpolationKernel, NearestNeighbor};
-use crate::{Error, SignedCoordinate, Size};
+use crate::{SignedCoordinate, Size};
 
 /// A position far outside every image, where a border policy gives the value
 /// of "no source".
@@ -171,7 +172,7 @@ fn from_empty_source<I, M, B, P, D>(
     method: &M,
     border: &B,
     size: Size,
-) -> Option<Result<Image<P, D>, Error>>
+) -> Option<Result<Image<P, D>, EmptySource>>
 where
     I: ImageView,
     M: RemapMethod<I, P>,
@@ -188,9 +189,7 @@ where
             size.height,
             method.convert(value),
         )),
-        None => Err(Error::EmptySource(crate::error::EmptySource {
-            target: size,
-        })),
+        None => Err(EmptySource { target: size }),
     })
 }
 
@@ -232,7 +231,7 @@ where
 ///
 /// # Errors
 ///
-/// [`Error::EmptySource`] if `image` has no pixels, `size` has some, and
+/// [`EmptySource`] if `image` has no pixels, `size` has some, and
 /// the border policy copies from the image; under
 /// [`Constant`](crate::border::Constant), which needs no pixel, the target
 /// is filled with its value instead.
@@ -298,7 +297,7 @@ pub fn remap<I, L, M, B, P>(
     method: M,
     border: &B,
     size: Size,
-) -> Result<Image<P, L::Dest>, Error>
+) -> Result<Image<P, L::Dest>, EmptySource>
 where
     I: ImageView,
     L: SourceLookup<Source = I::Space>,
@@ -427,8 +426,13 @@ impl<D: PixelSpace, S: PixelSpace> DestToSourceTable<D, S> {
     ///
     /// # Errors
     ///
-    /// [`Error::EmptySource`] as [`remap`] reports it.
-    pub fn remap<I, M, B, P>(&self, image: &I, method: M, border: &B) -> Result<Image<P, D>, Error>
+    /// [`EmptySource`] as [`remap`] reports it.
+    pub fn remap<I, M, B, P>(
+        &self,
+        image: &I,
+        method: M,
+        border: &B,
+    ) -> Result<Image<P, D>, EmptySource>
     where
         I: ImageView<Space = S>,
         M: RemapMethod<I, P>,
@@ -621,12 +625,9 @@ mod tests {
         let empty: Image<MonoF32> = Image::zero(0, 0);
         let id: UniformScale<Pixels, Pixels> = crate::uniform_scale!(1.0);
         let target = Size::new(2, 2);
-        let failed: Result<Image<MonoF32>, Error> =
+        let failed: Result<Image<MonoF32>, EmptySource> =
             remap(&empty, &DestToSource(id), Bilinear, &Clamp, target);
-        assert_eq!(
-            failed,
-            Err(Error::EmptySource(crate::error::EmptySource { target }))
-        );
+        assert_eq!(failed, Err(EmptySource { target }));
         let filled: Image<MonoF32> = remap(
             &empty,
             &DestToSource(id),
@@ -637,11 +638,8 @@ mod tests {
         .unwrap();
         assert_eq!(filled, Image::fill(2, 2, MonoF32::new(3.0)));
         let table = DestToSourceTable::new(&DestToSource(id), target);
-        let failed: Result<Image<MonoF32>, Error> = table.remap(&empty, Bilinear, &Clamp);
-        assert_eq!(
-            failed,
-            Err(Error::EmptySource(crate::error::EmptySource { target }))
-        );
+        let failed: Result<Image<MonoF32>, EmptySource> = table.remap(&empty, Bilinear, &Clamp);
+        assert_eq!(failed, Err(EmptySource { target }));
         assert_eq!(
             table
                 .remap(&empty, Bilinear, &Constant(MonoF32::new(3.0)))

@@ -40,7 +40,7 @@ impl UnionFind {
     /// The first call returns `Some(1)`; the `k`th call returns
     /// `Some(k)`. Returns `None` once the `u32` label space is spent
     /// (the `(u32::MAX + 1)`-th call) — the engine reports that as
-    /// [`LabelOverflow`](crate::Error::LabelOverflow).
+    /// [`LabelOverflow`](crate::error::LabelOverflow).
     pub(super) fn make_set(&mut self) -> Option<u32> {
         let id = u32::try_from(self.parent.len()).ok()?;
         self.parent.push(id);

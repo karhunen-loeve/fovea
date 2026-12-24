@@ -119,7 +119,7 @@ mod rect;
 mod text;
 
 pub use circle::{Circle, draw_circle};
-pub use font::{BitmapFont, FONT_6X13, FONT_10X20};
+pub use font::{BitmapFont, BitmapFontError, FONT_6X13, FONT_10X20};
 pub use line::{Line, draw_line};
 pub use marker::{Crosshair, draw_crosshair};
 pub use polyline::{Polyline, draw_polyline};

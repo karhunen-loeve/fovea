@@ -4,7 +4,48 @@ use super::map::PlaneMap;
 use super::point::Point;
 use super::units::{IdealPixels, PixelSpace, Pixels};
 use crate::Error;
-use crate::error::{ParameterError, Requirement, Value};
+use crate::error::{DidNotConverge, ParameterError, Requirement, Value};
+
+/// Why [`BrownConrady::undistort_point`] found no ideal point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum UndistortError {
+    /// The measured point is not finite.
+    InvalidParameter(ParameterError),
+    /// No ideal point distorts onto the measured one within the tolerance.
+    DidNotConverge(DidNotConverge),
+}
+
+impl From<ParameterError> for UndistortError {
+    #[inline]
+    fn from(e: ParameterError) -> Self {
+        UndistortError::InvalidParameter(e)
+    }
+}
+
+impl From<DidNotConverge> for UndistortError {
+    #[inline]
+    fn from(e: DidNotConverge) -> Self {
+        UndistortError::DidNotConverge(e)
+    }
+}
+
+impl From<UndistortError> for Error {
+    fn from(e: UndistortError) -> Self {
+        match e {
+            UndistortError::InvalidParameter(e) => Error::InvalidParameter(e),
+            UndistortError::DidNotConverge(e) => Error::DidNotConverge(e),
+        }
+    }
+}
+
+impl core::fmt::Display for UndistortError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // One wording per failure: that of the crate-wide error.
+        Error::from(*self).fmt(f)
+    }
+}
+
+impl std::error::Error for UndistortError {}
 
 /// The focal length of a camera in pixels, along `x` and `y`: the focal
 /// length divided by the pixel pitch on each axis.
@@ -345,16 +386,16 @@ impl BrownConrady {
     ///
     /// # Errors
     ///
-    /// - [`Error::DidNotConverge`] if no such point is found within 20
+    /// - [`UndistortError::DidNotConverge`] if no such point is found within 20
     ///   steps, which in practice means `measured` lies outside the field
     ///   the lens was calibrated over.
-    /// - [`Error::InvalidParameter`] if `measured` is not finite.
+    /// - [`UndistortError::InvalidParameter`] if `measured` is not finite.
     ///
     /// # Example
     ///
     /// ```
-    /// use fovea::{Error, Point};
-    /// use fovea::geometry::{BrownConrady, CameraMatrix, FocalLength, PlaneMap};
+    /// use fovea::Point;
+    /// use fovea::geometry::{BrownConrady, CameraMatrix, FocalLength, PlaneMap, UndistortError};
     ///
     /// let cam = CameraMatrix::try_new(FocalLength { x: 1000.0, y: 1000.0 }, Point::new(640.0, 480.0))?;
     /// let lens = BrownConrady::from_opencv(cam, &[-0.4, 0.0, 0.0, 0.0])?;
@@ -367,7 +408,7 @@ impl BrownConrady {
     /// // A barrel this strong maps no ideal point further than about 609 px
     /// // from the centre, so a point 800 px out has no correction.
     /// let beyond = Point::new(640.0 + 800.0, 480.0);
-    /// assert!(matches!(lens.undistort_point(beyond), Err(Error::DidNotConverge(..))));
+    /// assert!(matches!(lens.undistort_point(beyond), Err(UndistortError::DidNotConverge(..))));
     /// # Ok::<(), fovea::Error>(())
     /// ```
     ///
@@ -384,7 +425,10 @@ impl BrownConrady {
     /// let ideal = lens.undistort_point(Point::new(1100.0, 300.0)).unwrap();
     /// let _ = lens.undistort_point(ideal);
     /// ```
-    pub fn undistort_point(&self, measured: Point<Pixels>) -> Result<Point<IdealPixels>, Error> {
+    pub fn undistort_point(
+        &self,
+        measured: Point<Pixels>,
+    ) -> Result<Point<IdealPixels>, UndistortError> {
         if !(measured.x.is_finite() && measured.y.is_finite()) {
             return Err(ParameterError::new(
                 "point",
@@ -408,20 +452,20 @@ impl BrownConrady {
                 return if x * x + y * y < self.fold && det > 0.0 {
                     Ok(self.camera.to_pixels(x, y))
                 } else {
-                    Err(Error::DidNotConverge(crate::error::DidNotConverge {
+                    Err(UndistortError::DidNotConverge(DidNotConverge {
                         steps: step,
                     }))
                 };
             }
             let (sx, sy) = ((d * ex - b * ey) / det, (a * ey - c * ex) / det);
             if !(sx.is_finite() && sy.is_finite()) {
-                return Err(Error::DidNotConverge(crate::error::DidNotConverge {
+                return Err(UndistortError::DidNotConverge(DidNotConverge {
                     steps: step,
                 }));
             }
             (x, y) = (x - sx, y - sy);
         }
-        Err(Error::DidNotConverge(crate::error::DidNotConverge {
+        Err(UndistortError::DidNotConverge(DidNotConverge {
             steps: UNDISTORT_MAX_STEPS,
         }))
     }
@@ -698,7 +742,7 @@ mod tests {
         let corrected = l.undistort_point(seen);
         match corrected {
             Ok(p) => assert!(p.x - 640.0 < 913.0, "a root beyond the fold: {p:?}"),
-            Err(e) => assert!(matches!(e, Error::DidNotConverge(..))),
+            Err(e) => assert!(matches!(e, UndistortError::DidNotConverge(..))),
         }
         // Over a wide field, every accepted correction lies where the model
         // is one-to-one.
@@ -725,7 +769,10 @@ mod tests {
         for r in [700.0, 800.0] {
             let p = Point::new(640.0 + r, 480.0);
             let q = l.undistort_point(p);
-            assert!(matches!(q, Err(Error::DidNotConverge(..))), "{r}: {q:?}");
+            assert!(
+                matches!(q, Err(UndistortError::DidNotConverge(..))),
+                "{r}: {q:?}"
+            );
         }
         // Here the fold sits at a distorted radius of about 566 px: 560 px
         // is corrected on the first branch, the rest lie beyond.
@@ -734,7 +781,10 @@ mod tests {
         assert!((q.x - 640.0 - 797.3).abs() < 0.1, "{q:?}");
         for r in [600.0, 700.0, 800.0] {
             let q = l.undistort_point(Point::new(640.0 + r, 480.0));
-            assert!(matches!(q, Err(Error::DidNotConverge(..))), "{r}: {q:?}");
+            assert!(
+                matches!(q, Err(UndistortError::DidNotConverge(..))),
+                "{r}: {q:?}"
+            );
         }
         // Along one ray the answers are Ok up to the fold and Err beyond,
         // never Ok again.
@@ -781,8 +831,11 @@ mod tests {
     fn a_point_beyond_the_fold_does_not_converge() {
         let l = lens(-0.4, 0.0, 0.0, 0.0, 0.0);
         let r = l.undistort_point(Point::new(640.0 + 800.0, 480.0));
-        assert!(matches!(r, Err(Error::DidNotConverge(..))), "{r:?}");
+        assert!(
+            matches!(r, Err(UndistortError::DidNotConverge(..))),
+            "{r:?}"
+        );
         let r = l.undistort_point(Point::new(f64::NAN, 1.0));
-        assert!(matches!(r, Err(Error::InvalidParameter(_))));
+        assert!(matches!(r, Err(UndistortError::InvalidParameter(_))));
     }
 }

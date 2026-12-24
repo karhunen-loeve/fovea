@@ -3,9 +3,10 @@
 //! Implements the two-pass union-find engine. See the module-level docs
 //! for the public surface and the worked 4×4 example.
 
+use crate::Coordinate;
+use crate::error::LabelOverflow;
 use crate::image::{Image, ImageView, ImageViewMut, RasterImage};
 use crate::pixel::LabelPixel;
-use crate::{Coordinate, Error};
 
 use super::Labeling;
 use super::connectivity::Connectivity;
@@ -23,7 +24,7 @@ use super::union_find::UnionFind;
 ///
 /// # Errors — Tier 2
 ///
-/// Returns [`Error::LabelOverflow`] if the input contains more
+/// Returns [`LabelOverflow`] if the input contains more
 /// connected components than `L::MAX_LABEL` can encode. The count is of
 /// final components, not provisional labels, so an image whose components
 /// merge through many provisional labels is not rejected. Also returned,
@@ -43,7 +44,7 @@ use super::union_find::UnionFind;
 /// let r = connected_components::<Label32, Connectivity4, _>(&img).unwrap();
 /// assert_eq!(r.label_count, 1);
 /// ```
-pub fn connected_components<L, C, I>(image: &I) -> Result<Labeling<L, I::Space>, Error>
+pub fn connected_components<L, C, I>(image: &I) -> Result<Labeling<L, I::Space>, LabelOverflow>
 where
     L: LabelPixel,
     C: Connectivity,
@@ -70,7 +71,7 @@ where
 ///
 /// # Errors \u2014 Tier 2
 ///
-/// Returns [`Error::LabelOverflow`] if the input contains more
+/// Returns [`LabelOverflow`] if the input contains more
 /// connected components than `L::MAX_LABEL` can encode. The count is of
 /// final components, not provisional labels, so an image whose components
 /// merge through many provisional labels is not rejected. Also returned,
@@ -81,7 +82,7 @@ where
 pub fn connected_components_into<L, C, I>(
     image: &I,
     out: &mut Image<L, I::Space>,
-) -> Result<u32, Error>
+) -> Result<u32, LabelOverflow>
 where
     L: LabelPixel,
     C: Connectivity,
@@ -107,7 +108,7 @@ where
 ///
 /// # Errors \u2014 Tier 2
 ///
-/// Returns [`Error::LabelOverflow`] if the input contains more
+/// Returns [`LabelOverflow`] if the input contains more
 /// connected components than `L::MAX_LABEL` can encode. The count is of
 /// final components, not provisional labels, so an image whose components
 /// merge through many provisional labels is not rejected. Also returned,
@@ -139,7 +140,7 @@ where
 )]
 pub fn connected_components_with_stats<L, C, I>(
     image: &I,
-) -> Result<(Labeling<L, I::Space>, Vec<ComponentStats<I::Space>>), Error>
+) -> Result<(Labeling<L, I::Space>, Vec<ComponentStats<I::Space>>), LabelOverflow>
 where
     L: LabelPixel,
     C: Connectivity,
@@ -191,7 +192,7 @@ where
 ///
 /// # Errors — Tier 2
 ///
-/// Returns [`Error::LabelOverflow`] if the input contains more connected
+/// Returns [`LabelOverflow`] if the input contains more connected
 /// components than `L::MAX_LABEL` can encode. The count is of final
 /// components, not provisional labels, so an image whose components merge
 /// through many provisional labels is not rejected. Also returned, with
@@ -223,7 +224,7 @@ where
 )]
 pub fn connected_components_with_measurements<L, C, I>(
     image: &I,
-) -> Result<(Labeling<L, I::Space>, Vec<BlobMeasurements<I::Space>>), Error>
+) -> Result<(Labeling<L, I::Space>, Vec<BlobMeasurements<I::Space>>), LabelOverflow>
 where
     L: LabelPixel,
     C: Connectivity,
@@ -259,7 +260,11 @@ where
 /// flagged for follow-up design.
 const MAX_NEIGHBOURS: usize = 4;
 
-fn run<L, C, I, S>(image: &I, out: &mut Image<L, I::Space>, sink: &mut S) -> Result<u32, Error>
+fn run<L, C, I, S>(
+    image: &I,
+    out: &mut Image<L, I::Space>,
+    sink: &mut S,
+) -> Result<u32, LabelOverflow>
 where
     L: LabelPixel,
     C: Connectivity,
@@ -338,9 +343,9 @@ where
                 match uf.make_set() {
                     Some(new_label) => new_label,
                     None => {
-                        return Err(Error::LabelOverflow(crate::error::LabelOverflow {
+                        return Err(LabelOverflow {
                             label_capacity: u32::MAX,
-                        }));
+                        });
                     }
                 }
             } else {
@@ -380,9 +385,9 @@ where
                     // provisional counter in pass 1 would reject images
                     // whose components merely merge through many labels.
                     if label_count == L::MAX_LABEL {
-                        return Err(Error::LabelOverflow(crate::error::LabelOverflow {
+                        return Err(LabelOverflow {
                             label_capacity: L::MAX_LABEL,
-                        }));
+                        });
                     }
                     let assigned = label_count + 1;
                     compact[root as usize] = assigned;
@@ -461,7 +466,6 @@ mod tests {
         connected_components_with_stats,
     };
     use super::connected_components_with_measurements;
-    use crate::Error;
     use crate::image::{BinaryImage, Image, ImageView, SubView};
     use crate::pixel::{Label32, LabelPixel, ZeroablePixel};
     use crate::{Coordinate, Rectangle, Size};
@@ -881,12 +885,7 @@ mod tests {
         assert_eq!(r.label_count, 5);
 
         let err = connected_components::<TinyLabel, Connectivity4, _>(&img).unwrap_err();
-        match err {
-            Error::LabelOverflow(crate::error::LabelOverflow { label_capacity }) => {
-                assert_eq!(label_capacity, 3)
-            }
-            other => panic!("expected LabelOverflow, got {:?}", other),
-        }
+        assert_eq!(err.label_capacity, 3);
     }
 
     #[test]
@@ -936,12 +935,7 @@ mod tests {
         assert_eq!(r.label_count, 4);
 
         let err = connected_components::<TinyLabel, Connectivity4, _>(&img).unwrap_err();
-        match err {
-            Error::LabelOverflow(crate::error::LabelOverflow { label_capacity }) => {
-                assert_eq!(label_capacity, 3)
-            }
-            other => panic!("expected LabelOverflow, got {:?}", other),
-        }
+        assert_eq!(err.label_capacity, 3);
     }
 
     // Step 9 \u2014 trait audit on Labeling ────────────────────────────────

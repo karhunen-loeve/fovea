@@ -100,7 +100,9 @@ mod testing;
 mod units;
 
 pub use convolve::convolve;
-pub use correlate::{CorrelationRadius, PhaseCorrelation, PhaseReference, phase_correlate};
+pub use correlate::{
+    CorrelationRadius, PhaseCorrelateError, PhaseCorrelation, PhaseReference, phase_correlate,
+};
 pub use filters::{
     Band, BandPass, BandStop, Butterworth, Cutoff, Gaussian, HighPass, Ideal, LowPass, Notch,
     Profile, TransferFunction,

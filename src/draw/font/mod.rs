@@ -6,10 +6,51 @@ mod misc_fixed_6x13;
 use core::fmt;
 
 use crate::Size;
-use crate::error::{Error, ParameterError, Requirement, Value};
+use crate::error::{Error, LengthMismatch, ParameterError, Requirement, Value};
 
 use misc_fixed_6x13::PIXELS_6X13;
 use misc_fixed_10x20::PIXELS_10X20;
+
+/// Why [`BitmapFont::try_new`] rejected a glyph table.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BitmapFontError {
+    /// The cell is empty or the characters are not strictly ascending.
+    InvalidParameter(ParameterError),
+    /// The pixel slice does not hold exactly one cell per character.
+    LengthMismatch(LengthMismatch),
+}
+
+impl From<ParameterError> for BitmapFontError {
+    #[inline]
+    fn from(e: ParameterError) -> Self {
+        BitmapFontError::InvalidParameter(e)
+    }
+}
+
+impl From<LengthMismatch> for BitmapFontError {
+    #[inline]
+    fn from(e: LengthMismatch) -> Self {
+        BitmapFontError::LengthMismatch(e)
+    }
+}
+
+impl From<BitmapFontError> for Error {
+    fn from(e: BitmapFontError) -> Self {
+        match e {
+            BitmapFontError::InvalidParameter(e) => Error::InvalidParameter(e),
+            BitmapFontError::LengthMismatch(e) => Error::LengthMismatch(e),
+        }
+    }
+}
+
+impl core::fmt::Display for BitmapFontError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // One wording per failure: that of the crate-wide error.
+        Error::from(*self).fmt(f)
+    }
+}
+
+impl std::error::Error for BitmapFontError {}
 
 /// The characters of the built-in fonts, in ascending order: printable
 /// ASCII (U+0020 to U+007E), then the printable half of ISO 8859-1
@@ -99,12 +140,12 @@ impl<'a> BitmapFont<'a> {
     ///
     /// # Errors
     ///
-    /// - [`Error::InvalidParameter`] with [`Requirement::AtLeast`] 1 when
+    /// - [`BitmapFontError::InvalidParameter`] with [`Requirement::AtLeast`] 1 when
     ///   the cell is zero pixels wide or high.
-    /// - [`Error::InvalidParameter`] with [`Requirement::StrictlyOrdered`]
+    /// - [`BitmapFontError::InvalidParameter`] with [`Requirement::StrictlyOrdered`]
     ///   when `chars` is not strictly ascending; the index is that of the
     ///   first character not above its predecessor.
-    /// - [`Error::LengthMismatch`] when `pixels` does not hold exactly one
+    /// - [`BitmapFontError::LengthMismatch`] when `pixels` does not hold exactly one
     ///   glyph per character.
     ///
     /// # Examples
@@ -127,7 +168,11 @@ impl<'a> BitmapFont<'a> {
     /// assert!(BitmapFont::try_new(Size::new(3, 3), &chars, &pixels[..5]).is_err());
     /// # Ok::<(), fovea::Error>(())
     /// ```
-    pub fn try_new(cell: Size, chars: &'a [char], pixels: &'a [u8]) -> Result<Self, Error> {
+    pub fn try_new(
+        cell: Size,
+        chars: &'a [char],
+        pixels: &'a [u8],
+    ) -> Result<Self, BitmapFontError> {
         for (parameter, extent) in [("cell width", cell.width), ("cell height", cell.height)] {
             if extent == 0 {
                 return Err(ParameterError::new(
@@ -151,7 +196,7 @@ impl<'a> BitmapFont<'a> {
             .and_then(|glyph| glyph.checked_mul(chars.len()))
             .unwrap_or(usize::MAX);
         if pixels.len() != expected {
-            return Err(Error::LengthMismatch(crate::error::LengthMismatch {
+            return Err(BitmapFontError::LengthMismatch(LengthMismatch {
                 expected,
                 actual: pixels.len(),
             }));
@@ -276,7 +321,7 @@ mod tests {
         let pixels = [0u8; 4];
         assert_eq!(
             BitmapFont::try_new(Size::new(0, 2), &chars, &pixels).err(),
-            Some(Error::from(ParameterError::new(
+            Some(BitmapFontError::from(ParameterError::new(
                 "cell width",
                 Requirement::AtLeast(1),
                 Value::Usize(0),
@@ -284,7 +329,7 @@ mod tests {
         );
         assert_eq!(
             BitmapFont::try_new(Size::new(8, 0), &chars, &pixels).err(),
-            Some(Error::from(ParameterError::new(
+            Some(BitmapFontError::from(ParameterError::new(
                 "cell height",
                 Requirement::AtLeast(1),
                 Value::Usize(0),
@@ -292,7 +337,7 @@ mod tests {
         );
         assert_eq!(
             BitmapFont::try_new(Size::new(8, 2), &['a', 'c', 'b'], &[0u8; 6]).err(),
-            Some(Error::from(
+            Some(BitmapFontError::from(
                 ParameterError::new(
                     "font characters",
                     Requirement::StrictlyOrdered,
@@ -303,7 +348,7 @@ mod tests {
         );
         assert_eq!(
             BitmapFont::try_new(Size::new(8, 2), &['a', 'a'], &pixels).err(),
-            Some(Error::from(
+            Some(BitmapFontError::from(
                 ParameterError::new(
                     "font characters",
                     Requirement::StrictlyOrdered,
@@ -314,17 +359,21 @@ mod tests {
         );
         assert_eq!(
             BitmapFont::try_new(Size::new(9, 2), &chars, &pixels).err(),
-            Some(Error::LengthMismatch(crate::error::LengthMismatch {
-                expected: 8,
-                actual: 4,
-            }))
+            Some(BitmapFontError::LengthMismatch(
+                crate::error::LengthMismatch {
+                    expected: 8,
+                    actual: 4,
+                }
+            ))
         );
         assert_eq!(
             BitmapFont::try_new(Size::new(usize::MAX, usize::MAX), &chars, &pixels).err(),
-            Some(Error::LengthMismatch(crate::error::LengthMismatch {
-                expected: usize::MAX,
-                actual: 4,
-            }))
+            Some(BitmapFontError::LengthMismatch(
+                crate::error::LengthMismatch {
+                    expected: usize::MAX,
+                    actual: 4,
+                }
+            ))
         );
         assert!(BitmapFont::try_new(Size::new(8, 2), &chars, &pixels).is_ok());
         assert!(BitmapFont::try_new(Size::new(8, 2), &[], &[]).is_ok());

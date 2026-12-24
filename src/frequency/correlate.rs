@@ -14,6 +14,47 @@ use crate::image::{Image, RasterImage};
 use crate::{Error, Size};
 use std::f64::consts::PI;
 
+/// Why [`phase_correlate`] could not compare two images.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PhaseCorrelateError {
+    /// The two images are not of one size.
+    SizeMismatch(SizeMismatch),
+    /// The radius does not suit the images' size.
+    InvalidParameter(ParameterError),
+}
+
+impl From<SizeMismatch> for PhaseCorrelateError {
+    #[inline]
+    fn from(e: SizeMismatch) -> Self {
+        PhaseCorrelateError::SizeMismatch(e)
+    }
+}
+
+impl From<ParameterError> for PhaseCorrelateError {
+    #[inline]
+    fn from(e: ParameterError) -> Self {
+        PhaseCorrelateError::InvalidParameter(e)
+    }
+}
+
+impl From<PhaseCorrelateError> for Error {
+    fn from(e: PhaseCorrelateError) -> Self {
+        match e {
+            PhaseCorrelateError::SizeMismatch(e) => Error::SizeMismatch(e),
+            PhaseCorrelateError::InvalidParameter(e) => Error::InvalidParameter(e),
+        }
+    }
+}
+
+impl core::fmt::Display for PhaseCorrelateError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // One wording per failure: that of the crate-wide error.
+        Error::from(*self).fmt(f)
+    }
+}
+
+impl std::error::Error for PhaseCorrelateError {}
+
 /// How many frequency bins of the image's shorter side the radius must
 /// exceed. Below about three, the peak is so wide against the image that
 /// the window and the wrap at the edges distort it.
@@ -570,8 +611,8 @@ impl<P: SpectrumSource, S: PixelSpace> PhaseReference<P, S> {
 ///
 /// # Errors
 ///
-/// - [`Error::SizeMismatch`] if the two images are not of one size.
-/// - [`Error::InvalidParameter`] if `radius` does not exceed 3 frequency
+/// - [`PhaseCorrelateError::SizeMismatch`] if the two images are not of one size.
+/// - [`PhaseCorrelateError::InvalidParameter`] if `radius` does not exceed 3 frequency
 ///   bins of the shorter side, as [`PhaseReference::new`] reports it.
 ///
 /// # Example
@@ -600,7 +641,7 @@ pub fn phase_correlate<I, J, P, M>(
     moving: &J,
     radius: CorrelationRadius,
     method: M,
-) -> Result<Option<PhaseCorrelation<I::Space>>, Error>
+) -> Result<Option<PhaseCorrelation<I::Space>>, PhaseCorrelateError>
 where
     I: RasterImage<Pixel = P>,
     J: RasterImage<Pixel = P, Space = I::Space>,
@@ -608,10 +649,11 @@ where
     M: DftMethod<P>,
 {
     if moving.size() != reference.size() {
-        return Err(Error::SizeMismatch(SizeMismatch {
+        return Err(SizeMismatch {
             expected: reference.size(),
             actual: moving.size(),
-        }));
+        }
+        .into());
     }
     Ok(PhaseReference::new(reference, radius, method)?.locate(moving)?)
 }
@@ -1038,7 +1080,7 @@ mod tests {
     fn a_radius_too_small_for_the_image_names_the_smallest() {
         let img = Image::fill(128, 200, MonoF64::new(1.0));
         let err = phase_correlate(&img, &img, correlation_radius!(0.001), Auto).unwrap_err();
-        let want: Error = ParameterError::new(
+        let want: PhaseCorrelateError = ParameterError::new(
             "radius",
             Requirement::OpenInterval {
                 low: 3.0 / 128.0,

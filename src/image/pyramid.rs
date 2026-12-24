@@ -27,6 +27,90 @@ use crate::geometry::{PixelSpace, Pixels, Point};
 use crate::image::{Image, ImageView, RasterImage};
 use crate::{PixelDistance, Sigma, Size};
 
+/// Why a pyramid could not be built from the levels or the target given.
+///
+/// Returned by [`LevelChain::try_from_levels`], [`Dyadic::try_new`] and
+/// [`pyr_up`](crate::transform::pyr_up). The sizes are data, so each of
+/// these is an error and not a panic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PyramidError {
+    /// The level list is empty. A pyramid has at least one level.
+    Empty,
+
+    /// The levels are not ordered finest to coarsest: a level is larger
+    /// than its predecessor along an axis. Equal sizes are allowed. Levels
+    /// are never reordered for the caller; a wrong order is reported.
+    LevelOrder {
+        /// Index of the first level that violates the ordering.
+        index: usize,
+        /// The dimensions of the preceding level.
+        previous: Size,
+        /// The dimensions of the offending level.
+        current: Size,
+    },
+
+    /// The levels do not halve from one to the next: a level's size is not
+    /// its predecessor's ceiling-halved size along both axes, which is the
+    /// relation [`pyr_down`](crate::transform::pyr_down) produces.
+    NotDyadic {
+        /// Index of the first level that does not halve its predecessor.
+        index: usize,
+        /// The dimensions of the preceding level.
+        parent: Size,
+        /// The dimensions of the offending level.
+        child: Size,
+    },
+
+    /// The target of [`pyr_up`](crate::transform::pyr_up) is not a size
+    /// whose `pyr_down` result is the source image's size. For a `w`×`h`
+    /// source the valid targets are `2·w − 1` or `2·w` wide and `2·h − 1`
+    /// or `2·h` high.
+    InvalidPyrUpTarget {
+        /// The dimensions of the source image being upsampled.
+        source: Size,
+        /// The rejected target dimensions.
+        target: Size,
+    },
+}
+
+impl From<PyramidError> for Error {
+    fn from(e: PyramidError) -> Self {
+        match e {
+            PyramidError::Empty => Error::EmptyPyramid,
+            PyramidError::LevelOrder {
+                index,
+                previous,
+                current,
+            } => Error::PyramidLevelOrder {
+                index,
+                previous,
+                current,
+            },
+            PyramidError::NotDyadic {
+                index,
+                parent,
+                child,
+            } => Error::NotDyadic {
+                index,
+                parent,
+                child,
+            },
+            PyramidError::InvalidPyrUpTarget { source, target } => {
+                Error::InvalidPyrUpTarget { source, target }
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for PyramidError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // One wording per failure: that of the crate-wide error.
+        Error::from(*self).fmt(f)
+    }
+}
+
+impl std::error::Error for PyramidError {}
+
 // ─── PyramidLevel ────────────────────────────────────────────────────────────
 
 /// Base trait for all pyramid level types.
@@ -249,9 +333,9 @@ impl<L: PyramidLevel> LevelChain<L> {
     ///
     /// # Errors
     ///
-    /// - [`Error::EmptyPyramid`] if `levels` is empty — a pyramid always
+    /// - [`PyramidError::Empty`] if `levels` is empty — a pyramid always
     ///   contains at least one level.
-    /// - [`Error::PyramidLevelOrder`] if a level is larger than its
+    /// - [`PyramidError::LevelOrder`] if a level is larger than its
     ///   predecessor along either axis; the error names the first
     ///   offending index and both sizes.
     ///
@@ -266,15 +350,15 @@ impl<L: PyramidLevel> LevelChain<L> {
     /// assert_eq!(pyramid.depth(), 2);
     /// # Ok::<(), fovea::Error>(())
     /// ```
-    pub fn try_from_levels(levels: Vec<L>) -> Result<Self, Error> {
+    pub fn try_from_levels(levels: Vec<L>) -> Result<Self, PyramidError> {
         if levels.is_empty() {
-            return Err(Error::EmptyPyramid);
+            return Err(PyramidError::Empty);
         }
         for (index, pair) in levels.windows(2).enumerate() {
             let previous = pair[0].as_image().size();
             let current = pair[1].as_image().size();
             if current.width > previous.width || current.height > previous.height {
-                return Err(Error::PyramidLevelOrder {
+                return Err(PyramidError::LevelOrder {
                     index: index + 1,
                     previous,
                     current,
@@ -398,7 +482,7 @@ impl<C: Pyramid> Dyadic<C> {
     ///
     /// # Errors
     ///
-    /// [`Error::NotDyadic`] if two neighbours do not halve; the error names
+    /// [`PyramidError::NotDyadic`] if two neighbours do not halve; the error names
     /// the first offending index and both sizes.
     ///
     /// # Example
@@ -413,12 +497,12 @@ impl<C: Pyramid> Dyadic<C> {
     /// assert!(Dyadic::try_new(chain).is_err());
     /// # Ok::<(), fovea::Error>(())
     /// ```
-    pub fn try_new(inner: C) -> Result<Self, Error> {
+    pub fn try_new(inner: C) -> Result<Self, PyramidError> {
         for index in 1..inner.depth() {
             let parent = inner.level(index - 1).as_image().size();
             let child = inner.level(index).as_image().size();
             if child.width != halved(parent.width) || child.height != halved(parent.height) {
-                return Err(Error::NotDyadic {
+                return Err(PyramidError::NotDyadic {
                     index,
                     parent,
                     child,
@@ -1113,7 +1197,7 @@ mod tests {
     #[test]
     fn try_from_levels_empty_is_error() {
         let result = LevelChain::<Image<Mono8>>::try_from_levels(vec![]);
-        assert_eq!(result.err().unwrap(), Error::EmptyPyramid);
+        assert_eq!(result.err().unwrap(), PyramidError::Empty);
     }
 
     #[test]
@@ -1125,7 +1209,7 @@ mod tests {
         ]);
         assert_eq!(
             result.err().unwrap(),
-            Error::PyramidLevelOrder {
+            PyramidError::LevelOrder {
                 index: 1,
                 previous: Size::new(4, 3),
                 current: Size::new(8, 6),
@@ -1142,7 +1226,7 @@ mod tests {
         ]);
         assert_eq!(
             result.err().unwrap(),
-            Error::PyramidLevelOrder {
+            PyramidError::LevelOrder {
                 index: 1,
                 previous: Size::new(8, 6),
                 current: Size::new(4, 7),
@@ -1385,7 +1469,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             Dyadic::try_new(chain).err().unwrap(),
-            Error::NotDyadic {
+            PyramidError::NotDyadic {
                 index: 1,
                 parent: Size::new(8, 6),
                 child: Size::new(8, 6),
@@ -1402,7 +1486,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             Dyadic::try_new(chain),
-            Err(Error::NotDyadic { index: 1, .. })
+            Err(PyramidError::NotDyadic { index: 1, .. })
         ));
     }
 
@@ -1416,7 +1500,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             Dyadic::try_new(chain),
-            Err(Error::NotDyadic { index: 2, .. })
+            Err(PyramidError::NotDyadic { index: 2, .. })
         ));
     }
 

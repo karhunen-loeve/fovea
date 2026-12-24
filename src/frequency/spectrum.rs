@@ -1003,7 +1003,8 @@ mod tests {
                 assert!((back.pixel_at(x, y).0 - ideal.pixel_at(x, y).0).abs() < 1e-12);
             }
         }
-        let back: Result<Image<MonoF64, IdealPixels>, crate::Error> = spectrum.inverse(Radix2);
+        let back: Result<Image<MonoF64, IdealPixels>, crate::error::UnsupportedDftSize> =
+            spectrum.inverse(Radix2);
         assert!(back.is_err(), "6 x 5 is no power of two");
         // The views leave the source's space: they lie in SpectrumPixels.
         let centered: Image<ComplexF64, SpectrumPixels> = spectrum.centered();

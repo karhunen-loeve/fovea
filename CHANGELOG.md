@@ -47,6 +47,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     or `"axis orientation"`.
   - The types are no longer `#[repr(transparent)]` over a float.
 
+- **Breaking: a function's error type lists only what that function can
+  report.** Until now every fallible function returned `fovea::Error`,
+  whose variants cover the whole crate, so a signature did not say which
+  failures to expect. Now it does:
+
+  ```text
+  // before
+  pub fn resize(..) -> Result<Image<..>, Error>
+  pub fn fit(..)    -> Result<Fit<..>, Error>
+  // after
+  pub fn resize(..) -> Result<Image<..>, EmptySource>
+  pub fn fit(..)    -> Result<Fit<..>, FitError>
+  ```
+
+  A function with one way to fail returns a struct with public fields: an
+  `error::SizeMismatch`, `LengthMismatch`, `ChannelCountMismatch`,
+  `EmptySource`, `AccumulatorOverflow`, `LabelOverflow`,
+  `CaliperOutsideImage`, `UnsupportedDftSize` or `ParameterError`. Every
+  constructor of a validated type (`Sigma::try_new`, `Tolerance::try_new`,
+  ..) returns `ParameterError`. A function with several ways to fail
+  returns the enum of its area: `measure::FitError`, `image::PyramidError`,
+  `image::StridedError`, `image::PlanesError`,
+  `transform::TemplateMatchError`, `transform::PadError`,
+  `analyze::quality::SsimError`, `frequency::PhaseCorrelateError`,
+  `geometry::UndistortError` and `draw::BitmapFontError`. These enums are
+  not `#[non_exhaustive]`, so a `match` over one needs no wildcard arm.
+
+  `fovea::Error` stays and every one of these types converts into it, so
+  a function that returns `Result<_, fovea::Error>` and uses `?`
+  throughout builds unchanged.
+
+  How to migrate:
+
+  | Code | What to do |
+  |---|---|
+  | `?` in a function returning `fovea::Error` or `Box<dyn Error>` | nothing |
+  | a closure or a `collect` whose error type is written as `fovea::Error` | name the function's own type, or convert with `.map_err(fovea::Error::from)` |
+  | `match` on the result of one call | match the function's own type: `Err(EmptySource { target })` where it was `Err(Error::EmptySource { target })` |
+  | `match` on a `fovea::Error` | nine variants now wrap a struct: `Error::SizeMismatch(SizeMismatch { expected, actual })` where it was `Error::SizeMismatch { expected, actual }`; the same for `LengthMismatch`, `ChannelCountMismatch`, `EmptySource`, `AccumulatorOverflow`, `LabelOverflow`, `DidNotConverge`, `CaliperOutsideImage` and `UnsupportedDftSize` |
+
+  A failure prints the same text as before, whichever of the types holds
+  it. The one difference that was there already: a bare `ParameterError`
+  prints without the leading `invalid parameter:` that `fovea::Error`
+  puts in front of it.
+
 ### Added
 
 - `Angle::wrap_degrees`, `Angle::to_unwrapped` (the canonical

@@ -6,9 +6,77 @@ use crate::error::{ParameterError, Requirement, Value};
 use crate::geometry::{
     Circle, ConformalMap, Element, Ellipse, Length, LengthUnit, Line, Point, Segment,
 };
+use core::fmt;
+
+/// Why a fit produced no element.
+///
+/// Returned by [`fit`]. The points are data, so each of these is an error
+/// and not a panic.
+///
+/// # Example
+///
+/// ```
+/// use fovea::measure::{fit, AllPoints, FitError, TotalLeastSquares};
+/// use fovea::{Pixels, Point};
+///
+/// let one: [Point<Pixels>; 1] = [Point::new(1.0, 2.0)];
+/// let err = fit(&one, TotalLeastSquares, AllPoints).unwrap_err();
+/// assert_eq!(err, FitError::TooFewPoints { required: 2, actual: 1 });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FitError {
+    /// A point has a coordinate that is not finite. The
+    /// [`ParameterError`] records which point.
+    InvalidParameter(ParameterError),
+
+    /// There are fewer points than the estimator needs to determine an
+    /// element: 2 for a line, 3 for a circle, 5 for an ellipse. Reported
+    /// both when the input is too short and when the outlier handling
+    /// leaves too few points.
+    TooFewPoints {
+        /// The estimator's minimum.
+        required: usize,
+        /// The number of points there were, or that the outlier handling
+        /// kept.
+        actual: usize,
+    },
+
+    /// The points determine no unique element of the kind being fitted:
+    /// they coincide or spread equally in every direction (a line), lie on
+    /// one line (a circle or an ellipse), admit no ellipse, or lie so far
+    /// apart that the fit overflows `f64`.
+    DegeneratePoints,
+}
+
+impl From<ParameterError> for FitError {
+    #[inline]
+    fn from(e: ParameterError) -> Self {
+        FitError::InvalidParameter(e)
+    }
+}
+
+impl From<FitError> for Error {
+    fn from(e: FitError) -> Self {
+        match e {
+            FitError::InvalidParameter(p) => Error::InvalidParameter(p),
+            FitError::TooFewPoints { required, actual } => Error::TooFewPoints { required, actual },
+            FitError::DegeneratePoints => Error::DegeneratePoints,
+        }
+    }
+}
+
+impl fmt::Display for FitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // One wording per failure: the message is that of the crate-wide
+        // error this converts into.
+        Error::from(*self).fmt(f)
+    }
+}
+
+impl std::error::Error for FitError {}
 
 mod sealed {
-    use crate::Error;
+    use super::FitError;
     use crate::geometry::{LengthUnit, Point};
 
     pub trait Fitter {
@@ -16,7 +84,7 @@ mod sealed {
             &self,
             points: &[Point<U>],
             weights: &[f64],
-        ) -> Result<<Self as super::Estimator>::Element<U>, Error>
+        ) -> Result<<Self as super::Estimator>::Element<U>, FitError>
         where
             Self: super::Estimator;
 
@@ -67,7 +135,7 @@ pub trait Estimator: sealed::Fitter + Copy {
     type Element<U: LengthUnit>: Element<Unit = U>;
 
     /// The fewest points that determine one element. Fewer is an
-    /// [`Error::TooFewPoints`].
+    /// [`FitError::TooFewPoints`].
     const MIN_POINTS: usize;
 }
 
@@ -155,7 +223,7 @@ impl sealed::Fitter for TotalLeastSquares {
         &self,
         points: &[Point<U>],
         weights: &[f64],
-    ) -> Result<Line<U>, Error> {
+    ) -> Result<Line<U>, FitError> {
         fit_line(points, weights)
     }
 
@@ -204,7 +272,7 @@ impl sealed::Fitter for Taubin {
         &self,
         points: &[Point<U>],
         weights: &[f64],
-    ) -> Result<Circle<U>, Error> {
+    ) -> Result<Circle<U>, FitError> {
         fit_circle(points, weights)
     }
 
@@ -223,7 +291,7 @@ impl sealed::Fitter for Fitzgibbon {
         &self,
         points: &[Point<U>],
         weights: &[f64],
-    ) -> Result<Ellipse<U>, Error> {
+    ) -> Result<Ellipse<U>, FitError> {
         fit_ellipse(points, weights)
     }
 
@@ -309,7 +377,7 @@ pub struct Huber<U> {
 /// close to, and report a small [`rms_residual`](Fit::rms_residual) over
 /// them for an element worse than one fitted to all points. A fit that
 /// keeps no more than half of the points is therefore an
-/// [`Error::TooFewPoints`] naming the majority it needed.
+/// [`FitError::TooFewPoints`] naming the majority it needed.
 ///
 /// Tukey assumes the good points are the majority. For data in which the
 /// outliers outnumber them, a consensus method such as RANSAC is the
@@ -758,13 +826,13 @@ impl<U: LengthUnit> Fit<Ellipse<U>> {
 ///
 /// # Errors
 ///
-/// - [`Error::InvalidParameter`] if a point has a coordinate that is not
+/// - [`FitError::InvalidParameter`] if a point has a coordinate that is not
 ///   finite; its index is recorded.
-/// - [`Error::TooFewPoints`] if there are fewer points than
+/// - [`FitError::TooFewPoints`] if there are fewer points than
 ///   [`Estimator::MIN_POINTS`], or if [`Tukey`] leaves fewer used, or no
 ///   more than half of the points: its threshold then lies below the
 ///   noise, or the outliers are the majority (see [`Tukey`]).
-/// - [`Error::DegeneratePoints`] if the points determine no unique element,
+/// - [`FitError::DegeneratePoints`] if the points determine no unique element,
 ///   or lie so far apart (beyond about 10¹⁵⁴) that the fit or its residuals
 ///   overflow `f64`.
 ///
@@ -790,7 +858,7 @@ pub fn fit<U, E, O>(
     points: &[Point<U>],
     estimator: E,
     outliers: O,
-) -> Result<Fit<E::Element<U>>, Error>
+) -> Result<Fit<E::Element<U>>, FitError>
 where
     U: LengthUnit,
     E: Estimator,
@@ -808,7 +876,7 @@ where
         );
     }
     if points.len() < E::MIN_POINTS {
-        return Err(Error::TooFewPoints {
+        return Err(FitError::TooFewPoints {
             required: E::MIN_POINTS,
             actual: points.len(),
         });
@@ -848,7 +916,7 @@ where
         Weighting::AllPoints | Weighting::Huber(_) => E::MIN_POINTS,
     };
     if used_count < required {
-        return Err(Error::TooFewPoints {
+        return Err(FitError::TooFewPoints {
             required,
             actual: used_count,
         });
@@ -878,7 +946,7 @@ where
     // `f64::max` drops a NaN, so a figure that overflowed would read as
     // zero; the sum of squares sees every residual and keeps it.
     if !(rms_residual.is_finite() && (above + below).is_finite()) {
-        return Err(Error::DegeneratePoints);
+        return Err(FitError::DegeneratePoints);
     }
 
     let (element, extent) = E::finish(element, points, &used);
@@ -921,7 +989,7 @@ fn reweight<U, E>(
     mut element: E::Element<U>,
     weights: &mut [f64],
     weight: impl Fn(f64) -> f64,
-) -> Result<E::Element<U>, Error>
+) -> Result<E::Element<U>, FitError>
 where
     U: LengthUnit,
     E: Estimator,
@@ -936,7 +1004,7 @@ where
             *w = next;
         }
         if used < E::MIN_POINTS {
-            return Err(Error::TooFewPoints {
+            return Err(FitError::TooFewPoints {
                 required: E::MIN_POINTS,
                 actual: used,
             });
@@ -1064,21 +1132,21 @@ mod tests {
         let points = circle_points(0.0, 0.0, 1.0, 4, 0.0, TAU);
         assert_eq!(
             fit(&points[..1], TotalLeastSquares, AllPoints).unwrap_err(),
-            Error::TooFewPoints {
+            FitError::TooFewPoints {
                 required: 2,
                 actual: 1
             }
         );
         assert_eq!(
             fit(&points[..2], Taubin, AllPoints).unwrap_err(),
-            Error::TooFewPoints {
+            FitError::TooFewPoints {
                 required: 3,
                 actual: 2
             }
         );
         assert_eq!(
             fit(&points, Fitzgibbon, AllPoints).unwrap_err(),
-            Error::TooFewPoints {
+            FitError::TooFewPoints {
                 required: 5,
                 actual: 4
             }
@@ -1091,7 +1159,7 @@ mod tests {
     #[test]
     fn a_point_that_is_not_finite_is_named_by_its_index() {
         let points = [px(0.0, 0.0), px(1.0, 1.0), px(f64::NAN, 2.0), px(3.0, 3.0)];
-        let Err(Error::InvalidParameter(e)) = fit(&points, TotalLeastSquares, AllPoints) else {
+        let Err(FitError::InvalidParameter(e)) = fit(&points, TotalLeastSquares, AllPoints) else {
             panic!("a NaN point was accepted");
         };
         assert_eq!(e.requirement(), Requirement::Finite);
@@ -1104,26 +1172,26 @@ mod tests {
         let same = [px(2.0, 3.0); 6];
         assert_eq!(
             fit(&same, TotalLeastSquares, AllPoints).unwrap_err(),
-            Error::DegeneratePoints
+            FitError::DegeneratePoints
         );
         // Spread equally in every direction: no line is better than another.
         let square = [px(1.0, 1.0), px(-1.0, 1.0), px(-1.0, -1.0), px(1.0, -1.0)];
         assert_eq!(
             fit(&square, TotalLeastSquares, AllPoints).unwrap_err(),
-            Error::DegeneratePoints
+            FitError::DegeneratePoints
         );
         let collinear: Vec<_> = (0..8).map(|k| px(k as f64, 2.0 * k as f64 + 1.0)).collect();
         assert_eq!(
             fit(&collinear, Taubin, AllPoints).unwrap_err(),
-            Error::DegeneratePoints
+            FitError::DegeneratePoints
         );
         assert_eq!(
             fit(&collinear, Fitzgibbon, AllPoints).unwrap_err(),
-            Error::DegeneratePoints
+            FitError::DegeneratePoints
         );
         assert_eq!(
             fit(&same, Fitzgibbon, AllPoints).unwrap_err(),
-            Error::DegeneratePoints
+            FitError::DegeneratePoints
         );
     }
 
@@ -1137,7 +1205,7 @@ mod tests {
             .collect();
         assert_eq!(
             fit(&far, TotalLeastSquares, AllPoints).unwrap_err(),
-            Error::DegeneratePoints
+            FitError::DegeneratePoints
         );
         // Below the overflow the fit is fine.
         let near: Vec<_> = (0..6)
@@ -1242,7 +1310,7 @@ mod tests {
         let result = reweight(TotalLeastSquares, &points, start, &mut weights, |_| 0.0);
         assert_eq!(
             result.unwrap_err(),
-            Error::TooFewPoints {
+            FitError::TooFewPoints {
                 required: 2,
                 actual: 0
             }
@@ -1256,7 +1324,7 @@ mod tests {
             .map(|p| px(p.x + noise.gauss(1.0), p.y + noise.gauss(1.0)))
             .collect();
         let rule = Tukey::<Pixels>::try_new(Length::new(1e-6)).unwrap();
-        let Err(Error::TooFewPoints { required, actual }) = fit(&noisy, Taubin, rule) else {
+        let Err(FitError::TooFewPoints { required, actual }) = fit(&noisy, Taubin, rule) else {
             panic!("a minority was accepted");
         };
         assert_eq!(required, 21);
@@ -1277,7 +1345,7 @@ mod tests {
                 px(p.x * r, p.y * r)
             })
             .collect();
-        let Err(Error::TooFewPoints { required, actual }) =
+        let Err(FitError::TooFewPoints { required, actual }) =
             fit(&points, Taubin, crate::tukey!(0.1))
         else {
             panic!("a fit to a minority was accepted");

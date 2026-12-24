@@ -222,11 +222,9 @@ pub enum Error {
     /// the image has no value, and under every policy for a position more
     /// than 2⁵² pixels from the origin. Where a part lies is data, so this
     /// is an error and not a profile with gaps.
-    CaliperOutsideImage {
-        /// The first position along the path, counted in sampling steps
-        /// from its start, at which a tap falls outside the image.
-        sample: usize,
-    },
+    ///
+    /// The payload is a [`CaliperOutsideImage`].
+    CaliperOutsideImage(CaliperOutsideImage),
 
     /// A fit has fewer points than its estimator needs to determine an
     /// element: 2 for a line, 3 for a circle, 5 for an ellipse.
@@ -269,12 +267,9 @@ pub enum Error {
     /// two. The size is data, so this is an error; padding to the method's
     /// [`next_size`](crate::frequency::Radix2::next_size) first, or a
     /// method that accepts every size, avoids it.
-    UnsupportedDftSize {
-        /// The method's name.
-        method: &'static str,
-        /// The size of the image or of the spectrum's source.
-        size: Size,
-    },
+    ///
+    /// The payload is a [`UnsupportedDftSize`].
+    UnsupportedDftSize(UnsupportedDftSize),
 
     /// [`pad`](crate::transform::pad) was asked for a target smaller than
     /// the image along a side.
@@ -394,6 +389,55 @@ impl From<DidNotConverge> for Error {
 }
 
 impl std::error::Error for DidNotConverge {}
+
+/// A caliper's footprint leaves the image, and the border policy does not
+/// extend it.
+///
+/// Returned by [`profile`](crate::measure::profile) under
+/// [`Skip`](crate::border::Skip), where an interpolation tap outside the
+/// image has no value, and under every policy for a position more than
+/// 2⁵² pixels from the origin. Where a part lies is data, so this is an
+/// error and not a profile with gaps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaliperOutsideImage {
+    /// The first position along the path, counted in sampling steps from
+    /// its start, at which a tap falls outside the image.
+    pub sample: usize,
+}
+
+impl From<CaliperOutsideImage> for Error {
+    #[inline]
+    fn from(e: CaliperOutsideImage) -> Self {
+        Error::CaliperOutsideImage(e)
+    }
+}
+
+impl std::error::Error for CaliperOutsideImage {}
+
+/// A DFT method does not transform images of this size.
+///
+/// Returned by [`dft`](crate::frequency::dft) and
+/// [`Spectrum::inverse`](crate::frequency::Spectrum::inverse) under
+/// [`Radix2`](crate::frequency::Radix2) when a side is not a power of two.
+/// The size is data, so this is an error; padding to the method's
+/// [`next_size`](crate::frequency::Radix2::next_size) first, or a method
+/// that accepts every size, avoids it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnsupportedDftSize {
+    /// The method's name.
+    pub method: &'static str,
+    /// The size of the image or of the spectrum's source.
+    pub size: Size,
+}
+
+impl From<UnsupportedDftSize> for Error {
+    #[inline]
+    fn from(e: UnsupportedDftSize) -> Self {
+        Error::UnsupportedDftSize(e)
+    }
+}
+
+impl std::error::Error for UnsupportedDftSize {}
 
 /// An image without pixels was asked to fill a result that has some.
 ///
@@ -856,12 +900,7 @@ impl fmt::Display for Error {
                     window.width, window.height, image.width, image.height
                 )
             }
-            Error::CaliperOutsideImage { sample } => {
-                write!(
-                    f,
-                    "caliper footprint leaves the image at sample {sample} along its path"
-                )
-            }
+            Error::CaliperOutsideImage(e) => e.fmt(f),
             Error::TooFewPoints { required, actual } => {
                 write!(
                     f,
@@ -876,13 +915,7 @@ impl fmt::Display for Error {
             }
             Error::DidNotConverge(e) => e.fmt(f),
             Error::EmptySource(e) => e.fmt(f),
-            Error::UnsupportedDftSize { method, size } => {
-                write!(
-                    f,
-                    "unsupported DFT size: {method} does not transform a {}x{} image",
-                    size.width, size.height
-                )
-            }
+            Error::UnsupportedDftSize(e) => e.fmt(f),
             Error::PadTargetTooSmall { source, target } => {
                 write!(
                     f,
@@ -967,6 +1000,27 @@ impl fmt::Display for LabelOverflow {
     }
 }
 
+impl fmt::Display for CaliperOutsideImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let CaliperOutsideImage { sample } = self;
+        write!(
+            f,
+            "caliper footprint leaves the image at sample {sample} along its path"
+        )
+    }
+}
+
+impl fmt::Display for UnsupportedDftSize {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let UnsupportedDftSize { method, size } = self;
+        write!(
+            f,
+            "unsupported DFT size: {method} does not transform a {}x{} image",
+            size.width, size.height
+        )
+    }
+}
+
 impl fmt::Display for DidNotConverge {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let DidNotConverge { steps } = self;
@@ -995,7 +1049,7 @@ mod tests {
 
     #[test]
     fn display_caliper_outside_image() {
-        let err = Error::CaliperOutsideImage { sample: 17 };
+        let err = Error::CaliperOutsideImage(CaliperOutsideImage { sample: 17 });
         assert_eq!(
             err.to_string(),
             "caliper footprint leaves the image at sample 17 along its path"
@@ -1057,10 +1111,10 @@ mod tests {
 
     #[test]
     fn display_dft_and_pad_errors() {
-        let err = Error::UnsupportedDftSize {
+        let err = Error::UnsupportedDftSize(UnsupportedDftSize {
             method: "Radix2",
             size: Size::new(1920, 1080),
-        };
+        });
         assert_eq!(
             err.to_string(),
             "unsupported DFT size: Radix2 does not transform a 1920x1080 image"
@@ -1455,5 +1509,203 @@ mod tests {
         assert!(err.to_string().contains("length mismatch"));
         // No wrapped source (no Error variant wraps another error today).
         assert!(err.source().is_none());
+    }
+
+    #[test]
+    fn every_area_error_converts_and_keeps_its_wording() {
+        use crate::analyze::quality::SsimError;
+        use crate::draw::BitmapFontError;
+        use crate::frequency::PhaseCorrelateError;
+        use crate::geometry::UndistortError;
+        use crate::image::{PlanesError, PyramidError, StridedError};
+        use crate::measure::FitError;
+        use crate::transform::{PadError, TemplateMatchError};
+
+        let (a, b) = (Size::new(4, 3), Size::new(8, 6));
+        let size = SizeMismatch {
+            expected: a,
+            actual: b,
+        };
+        let length = LengthMismatch {
+            expected: 12,
+            actual: 10,
+        };
+        let parameter = ParameterError::new("sigma", Requirement::FinitePositive, Value::F64(-1.0));
+        let empty = EmptySource { target: a };
+        let steps = DidNotConverge { steps: 20 };
+        let channels = ChannelCountMismatch {
+            expected: 3,
+            actual: 2,
+        };
+
+        // `?` in a function returning `Error` goes through `From`; the
+        // text read by a user is the same on both sides of it.
+        fn same<E: Copy + Into<Error> + fmt::Display + std::error::Error>(e: E) -> Error {
+            let wide: Error = e.into();
+            assert_eq!(wide.to_string(), e.to_string());
+            wide
+        }
+
+        assert_eq!(
+            same(FitError::from(parameter)),
+            Error::InvalidParameter(parameter)
+        );
+        assert_eq!(
+            same(FitError::TooFewPoints {
+                required: 3,
+                actual: 2
+            }),
+            Error::TooFewPoints {
+                required: 3,
+                actual: 2
+            }
+        );
+        assert_eq!(same(FitError::DegeneratePoints), Error::DegeneratePoints);
+
+        assert_eq!(same(PyramidError::Empty), Error::EmptyPyramid);
+        assert_eq!(
+            same(PyramidError::LevelOrder {
+                index: 1,
+                previous: a,
+                current: b
+            }),
+            Error::PyramidLevelOrder {
+                index: 1,
+                previous: a,
+                current: b
+            }
+        );
+        assert_eq!(
+            same(PyramidError::NotDyadic {
+                index: 1,
+                parent: b,
+                child: b
+            }),
+            Error::NotDyadic {
+                index: 1,
+                parent: b,
+                child: b
+            }
+        );
+        assert_eq!(
+            same(PyramidError::InvalidPyrUpTarget {
+                source: a,
+                target: b
+            }),
+            Error::InvalidPyrUpTarget {
+                source: a,
+                target: b
+            }
+        );
+
+        assert_eq!(
+            same(TemplateMatchError::EmptyTemplate { template_size: a }),
+            Error::EmptyTemplate { template_size: a }
+        );
+        assert_eq!(
+            same(TemplateMatchError::TemplateTooLarge {
+                image_size: a,
+                template_size: b
+            }),
+            Error::TemplateTooLarge {
+                image_size: a,
+                template_size: b
+            }
+        );
+
+        assert_eq!(same(PadError::from(empty)), Error::EmptySource(empty));
+        assert_eq!(
+            same(PadError::TargetTooSmall {
+                source: b,
+                target: a
+            }),
+            Error::PadTargetTooSmall {
+                source: b,
+                target: a
+            }
+        );
+
+        assert_eq!(same(SsimError::from(size)), Error::SizeMismatch(size));
+        assert_eq!(
+            same(SsimError::WindowLargerThanImage {
+                window: b,
+                image: a
+            }),
+            Error::WindowLargerThanImage {
+                window: b,
+                image: a
+            }
+        );
+
+        assert_eq!(
+            same(PhaseCorrelateError::from(size)),
+            Error::SizeMismatch(size)
+        );
+        assert_eq!(
+            same(PhaseCorrelateError::from(parameter)),
+            Error::InvalidParameter(parameter)
+        );
+
+        assert_eq!(
+            same(UndistortError::from(parameter)),
+            Error::InvalidParameter(parameter)
+        );
+        assert_eq!(
+            same(UndistortError::from(steps)),
+            Error::DidNotConverge(steps)
+        );
+
+        assert_eq!(
+            same(BitmapFontError::from(parameter)),
+            Error::InvalidParameter(parameter)
+        );
+        assert_eq!(
+            same(BitmapFontError::from(length)),
+            Error::LengthMismatch(length)
+        );
+
+        assert_eq!(
+            same(StridedError::from(parameter)),
+            Error::InvalidParameter(parameter)
+        );
+        assert_eq!(
+            same(StridedError::from(length)),
+            Error::LengthMismatch(length)
+        );
+
+        assert_eq!(
+            same(PlanesError::from(channels)),
+            Error::ChannelCountMismatch(channels)
+        );
+        assert_eq!(same(PlanesError::from(size)), Error::SizeMismatch(size));
+
+        // The structs a function returns directly.
+        assert_eq!(same(size), Error::SizeMismatch(size));
+        assert_eq!(same(length), Error::LengthMismatch(length));
+        assert_eq!(same(channels), Error::ChannelCountMismatch(channels));
+        assert_eq!(same(empty), Error::EmptySource(empty));
+        assert_eq!(same(steps), Error::DidNotConverge(steps));
+        // The one exception: the crate-wide error names the kind of failure
+        // in front of what a bare `ParameterError` prints.
+        assert_eq!(
+            Error::from(parameter).to_string(),
+            format!("invalid parameter: {parameter}")
+        );
+        let caliper = CaliperOutsideImage { sample: 3 };
+        assert_eq!(same(caliper), Error::CaliperOutsideImage(caliper));
+        let dft = UnsupportedDftSize {
+            method: "Radix2",
+            size: a,
+        };
+        assert_eq!(same(dft), Error::UnsupportedDftSize(dft));
+        let sums = AccumulatorOverflow {
+            required_capacity: 9,
+            accumulator_capacity: 8,
+        };
+        assert_eq!(same(sums), Error::AccumulatorOverflow(sums));
+        let labels = LabelOverflow {
+            label_capacity: 255,
+        };
+        assert_eq!(same(labels), Error::LabelOverflow(labels));
     }
 }

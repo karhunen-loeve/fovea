@@ -488,7 +488,7 @@ impl_single_channel!(u8, u16, u32, u64, i8, i16, i32, i64);
 ///   every non-foreground pixel.
 /// - The set of *foreground* labels is `1 ..= MAX_LABEL`. The labeling
 ///   engine never produces a label outside that range; if pass 1 would
-///   need to, it returns [`Error::LabelOverflow`](crate::Error::LabelOverflow).
+///   need to, it returns [`LabelOverflow`](crate::error::LabelOverflow).
 /// - [`from_label_index`](Self::from_label_index) and
 ///   [`to_label_index`](Self::to_label_index) must round-trip the entire
 ///   foreground range: for every `i in 1..=MAX_LABEL`,
@@ -497,7 +497,7 @@ impl_single_channel!(u8, u16, u32, u64, i8, i16, i32, i64);
 /// # Safe trait
 ///
 /// `LabelPixel` is a **safe** trait. A wrong impl produces numerically
-/// wrong labels or a wrong [`LabelOverflow`](crate::Error::LabelOverflow)
+/// wrong labels or a wrong [`LabelOverflow`](crate::error::LabelOverflow)
 /// boundary, never undefined behaviour. Compare [`PlainPixel`], which is
 /// `unsafe` because a wrong impl reinterprets bytes. If it can be written
 /// without `unsafe`, it must be — so the trait stays safe and pushes the

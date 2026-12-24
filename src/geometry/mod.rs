@@ -175,6 +175,7 @@ pub use elements::{Circle, Element, Ellipse, Line, Segment};
 pub use homography::Homography;
 pub use lens::{
     BrownConrady, BrownConradyCoefficients, CameraMatrix, FocalLength, Radial, Tangential,
+    UndistortError,
 };
 pub use map::{AffineMap, ConformalMap, PlaneMap};
 pub use point::{Length, Point, Vector};

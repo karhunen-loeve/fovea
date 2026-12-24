@@ -50,9 +50,9 @@
 //! this exposure; the allow is by design and applies to all four entry
 //! points.
 
+use crate::error::AccumulatorOverflow;
 use std::ops::{Add, Sub};
 
-use crate::Error;
 use crate::image::{ImageView, ImageViewMut, RasterImage};
 use crate::pixel::{IntegralPixel, IntegralSquaredPixel, ZeroablePixel};
 
@@ -67,7 +67,7 @@ use super::preflight::{self, IntegralCapacity, IntegralSquaredCapacity};
 ///
 /// # Errors — Tier 2
 ///
-/// Returns [`Error::AccumulatorOverflow`] if the pre-flight check
+/// Returns [`AccumulatorOverflow`] if the pre-flight check
 /// determines that `A` is too narrow for an image of these dimensions.
 /// The diagnostic data tells the caller exactly how much capacity is
 /// needed and how much is available.
@@ -87,7 +87,7 @@ use super::preflight::{self, IntegralCapacity, IntegralSquaredCapacity};
 /// # Ok::<(), fovea::Error>(())
 /// ```
 #[allow(private_bounds)] // see module docs
-pub fn integral_image<I, A>(image: &I) -> Result<IntegralImage<A>, Error>
+pub fn integral_image<I, A>(image: &I) -> Result<IntegralImage<A>, AccumulatorOverflow>
 where
     I: RasterImage,
     I::Pixel: IntegralPixel<A>,
@@ -104,7 +104,7 @@ where
 ///
 /// # Errors — Tier 2
 ///
-/// Returns [`Error::AccumulatorOverflow`] if the pre-flight check
+/// Returns [`AccumulatorOverflow`] if the pre-flight check
 /// fails.
 ///
 /// # Panics — Tier 3
@@ -113,7 +113,10 @@ where
 /// dimensions are a caller-controlled precondition; a mismatch is a
 /// programmer bug, not data-dependent failure.
 #[allow(private_bounds)] // see module docs
-pub fn integral_image_into<I, A>(image: &I, out: &mut IntegralImage<A>) -> Result<(), Error>
+pub fn integral_image_into<I, A>(
+    image: &I,
+    out: &mut IntegralImage<A>,
+) -> Result<(), AccumulatorOverflow>
 where
     I: RasterImage,
     I::Pixel: IntegralPixel<A>,
@@ -144,9 +147,9 @@ where
 ///
 /// # Errors — Tier 2
 ///
-/// Returns [`Error::AccumulatorOverflow`] on pre-flight failure.
+/// Returns [`AccumulatorOverflow`] on pre-flight failure.
 #[allow(private_bounds)] // see module docs
-pub fn integral_squared_image<I, A>(image: &I) -> Result<IntegralImage<A>, Error>
+pub fn integral_squared_image<I, A>(image: &I) -> Result<IntegralImage<A>, AccumulatorOverflow>
 where
     I: RasterImage,
     I::Pixel: IntegralSquaredPixel<A>,
@@ -162,13 +165,16 @@ where
 ///
 /// # Errors — Tier 2
 ///
-/// Returns [`Error::AccumulatorOverflow`] on pre-flight failure.
+/// Returns [`AccumulatorOverflow`] on pre-flight failure.
 ///
 /// # Panics — Tier 3
 ///
 /// Panics if `out.source_size() != image.size()`.
 #[allow(private_bounds)] // see module docs
-pub fn integral_squared_image_into<I, A>(image: &I, out: &mut IntegralImage<A>) -> Result<(), Error>
+pub fn integral_squared_image_into<I, A>(
+    image: &I,
+    out: &mut IntegralImage<A>,
+) -> Result<(), AccumulatorOverflow>
 where
     I: RasterImage,
     I::Pixel: IntegralSquaredPixel<A>,
@@ -309,13 +315,10 @@ mod tests {
         // (see preflight tests for the threshold derivation).
         let img = Image::<Mono8>::zero(5000, 5000);
         let err = integral_image::<_, Mono32>(&img).unwrap_err();
-        let Error::AccumulatorOverflow(crate::error::AccumulatorOverflow {
+        let AccumulatorOverflow {
             required_capacity,
             accumulator_capacity,
-        }) = err
-        else {
-            panic!("expected AccumulatorOverflow, got {:?}", err);
-        };
+        } = err;
         assert_eq!(required_capacity, 255u128 * 5000 * 5000);
         assert_eq!(accumulator_capacity, u32::MAX as u128);
     }

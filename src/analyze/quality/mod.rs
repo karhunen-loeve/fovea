@@ -75,7 +75,7 @@ pub mod structural;
 #[doc(inline)]
 pub use difference::{ChannelSquaredError, SquaredError, squared_error};
 #[doc(inline)]
-pub use structural::{SsimParams, ssim, ssim_map};
+pub use structural::{SsimError, SsimParams, ssim, ssim_map};
 
 use crate::analyze::statistics::StatisticsChannel;
 use crate::error::{ParameterError, Requirement, Value};

@@ -10,7 +10,7 @@
 //!
 //! fits in the accumulator type. If it does, the inner loop is
 //! **guaranteed** overflow-free with no per-pixel branch; if it does
-//! not, the engine returns [`Error::AccumulatorOverflow`] up front and
+//! not, the engine returns [`AccumulatorOverflow`] up front and
 //! the caller picks a wider accumulator.
 //!
 //! The capacity arithmetic is done in `u128` to sidestep overflow in
@@ -21,7 +21,7 @@
 //! This is a Tier-2 (`Result`) failure rather than a Tier-3 panic —
 //! the caller's choice of accumulator may be data-dependent.
 
-use crate::Error;
+use crate::error::AccumulatorOverflow;
 use crate::pixel::{
     IntegralPixel, IntegralSquaredPixel, Mono32, Mono64, MonoF64, Rgb32, Rgb64, RgbF64,
 };
@@ -214,10 +214,10 @@ impl IntegralSquaredCapacity for RgbF64 {
 /// accumulator `A`.
 ///
 /// Returns `Ok(())` if the worst-case per-channel sum fits, or
-/// `Err(Error::AccumulatorOverflow(..))` with the required and
+/// `Err(AccumulatorOverflow { .. })` with the required and
 /// available capacities (both in `u128`).
 #[inline]
-pub(super) fn check<P, A>(width: usize, height: usize) -> Result<(), Error>
+pub(super) fn check<P, A>(width: usize, height: usize) -> Result<(), AccumulatorOverflow>
 where
     P: IntegralPixel<A>,
     A: Copy + IntegralCapacity,
@@ -231,7 +231,7 @@ where
 /// `IntegralSquaredPixel::max_integral_squared_value` and the
 /// [`IntegralSquaredCapacity`] trait.
 #[inline]
-pub(super) fn check_squared<P, A>(width: usize, height: usize) -> Result<(), Error>
+pub(super) fn check_squared<P, A>(width: usize, height: usize) -> Result<(), AccumulatorOverflow>
 where
     P: IntegralSquaredPixel<A>,
     A: Copy + IntegralSquaredCapacity,
@@ -245,28 +245,29 @@ where
 /// happens. Extracting it keeps the squared / non-squared paths
 /// byte-identical.
 #[inline]
-fn verify(per_channel: u128, width: usize, height: usize, cap: u128) -> Result<(), Error> {
+fn verify(
+    per_channel: u128,
+    width: usize,
+    height: usize,
+    cap: u128,
+) -> Result<(), AccumulatorOverflow> {
     let required = per_channel
         .checked_mul(width as u128)
         .and_then(|v| v.checked_mul(height as u128))
-        .ok_or(Error::AccumulatorOverflow(
-            crate::error::AccumulatorOverflow {
-                // The multiplication itself overflowed u128 — flag the
-                // maximum representable capacity as the "required" lower
-                // bound so the caller still gets actionable information.
-                required_capacity: u128::MAX,
-                accumulator_capacity: cap,
-            },
-        ))?;
+        .ok_or(AccumulatorOverflow {
+            // The multiplication itself overflowed u128 — flag the
+            // maximum representable capacity as the "required" lower
+            // bound so the caller still gets actionable information.
+            required_capacity: u128::MAX,
+            accumulator_capacity: cap,
+        })?;
     if required <= cap {
         Ok(())
     } else {
-        Err(Error::AccumulatorOverflow(
-            crate::error::AccumulatorOverflow {
-                required_capacity: required,
-                accumulator_capacity: cap,
-            },
-        ))
+        Err(AccumulatorOverflow {
+            required_capacity: required,
+            accumulator_capacity: cap,
+        })
     }
 }
 
@@ -288,13 +289,10 @@ mod tests {
         let w = 5000;
         let h = 5000;
         let err = check::<Mono8, Mono32>(w, h).unwrap_err();
-        let Error::AccumulatorOverflow(crate::error::AccumulatorOverflow {
+        let AccumulatorOverflow {
             required_capacity,
             accumulator_capacity,
-        }) = err
-        else {
-            panic!("expected AccumulatorOverflow, got {:?}", err);
-        };
+        } = err;
         assert_eq!(
             required_capacity,
             255u128 * (w as u128) * (h as u128),
@@ -332,13 +330,10 @@ mod tests {
         let w = 5000;
         let h = 5000;
         let err = check::<Rgb8, Rgb32>(w, h).unwrap_err();
-        let Error::AccumulatorOverflow(crate::error::AccumulatorOverflow {
+        let AccumulatorOverflow {
             required_capacity,
             accumulator_capacity,
-        }) = err
-        else {
-            panic!("expected AccumulatorOverflow, got {:?}", err);
-        };
+        } = err;
         assert_eq!(required_capacity, 255u128 * (w as u128) * (h as u128));
         assert_eq!(accumulator_capacity, u32::MAX as u128);
     }
@@ -359,13 +354,10 @@ mod tests {
     fn check_squared_mono16_to_monof64_fails_at_large_image() {
         // 65535² × 4096 × 4096 ≈ 7.2e16, > 2^53 (~9e15).
         let err = check_squared::<Mono16, MonoF64>(4096, 4096).unwrap_err();
-        let Error::AccumulatorOverflow(crate::error::AccumulatorOverflow {
+        let AccumulatorOverflow {
             required_capacity,
             accumulator_capacity,
-        }) = err
-        else {
-            panic!("expected AccumulatorOverflow");
-        };
+        } = err;
         assert!(required_capacity > accumulator_capacity);
         assert_eq!(accumulator_capacity, F64_INTEGER_CAPACITY);
     }

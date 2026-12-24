@@ -9,9 +9,9 @@
 //! - [`equalize_image_into`] — `_into` companion that writes into a
 //!   caller-supplied output.
 
+use crate::error::ParameterError;
 use std::num::Saturating;
 
-use crate::Error;
 use crate::analyze::histogram::strategy::BinningStrategy;
 use crate::analyze::histogram::{Histogram, NaturalBins, histogram};
 use crate::image::{Image, RasterImage, RasterImageMut};
@@ -98,7 +98,7 @@ where
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidParameter`] (Tier 2) only if the
+/// Returns [`ParameterError`] (Tier 2) only if the
 /// internal histogram engine ever does. [`NaturalBins`] has no
 /// configuration to validate, but the `Result` return shape is kept
 /// for future strategy overloads.
@@ -116,7 +116,7 @@ where
 /// assert_eq!(u8::from(out.pixel_at(0, 0)), 0);
 /// assert_eq!(u8::from(out.pixel_at(10, 0)), 255);
 /// ```
-pub fn equalize_image<I, P>(image: &I) -> Result<Image<P, I::Space>, Error>
+pub fn equalize_image<I, P>(image: &I) -> Result<Image<P, I::Space>, ParameterError>
 where
     I: RasterImage<Pixel = P>,
     P: ChannelwiseMath<Channel = Saturating<u8>> + ZeroablePixel,
@@ -132,7 +132,7 @@ where
 /// # Panics
 ///
 /// Panics if `image.size() != out.size()` (Tier 3).
-pub fn equalize_image_into<I, O, P>(image: &I, out: &mut O) -> Result<(), Error>
+pub fn equalize_image_into<I, O, P>(image: &I, out: &mut O) -> Result<(), ParameterError>
 where
     I: RasterImage<Pixel = P>,
     O: RasterImageMut<Pixel = P, Space = I::Space>,

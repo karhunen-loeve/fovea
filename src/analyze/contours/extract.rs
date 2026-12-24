@@ -1,10 +1,11 @@
 //! Border tracing and hierarchy derivation over the component labeling.
 
 use crate::analyze::components::{Connectivity, Labeling, connected_components};
+use crate::error::LabelOverflow;
 use crate::geometry::PixelSpace;
 use crate::image::{Image, ImageView, RasterImage};
 use crate::pixel::LabelPixel;
-use crate::{Coordinate, Error, Offset, SignedCoordinate};
+use crate::{Coordinate, Offset, SignedCoordinate};
 
 use super::hierarchy::{ComponentContour, Contour, ContourHierarchy, ContourKind};
 
@@ -50,7 +51,7 @@ const NORTH: Offset = Offset::new(0, -1);
 ///
 /// # Errors — Tier 2
 ///
-/// Returns [`Error::LabelOverflow`] if either the foreground components
+/// Returns [`LabelOverflow`] if either the foreground components
 /// or the background regions outnumber what `L` can encode. (Every hole
 /// and every outside region needs a background label, so `L` must cover
 /// both counts.)
@@ -81,7 +82,7 @@ const NORTH: Offset = Offset::new(0, -1);
 )]
 pub fn extract_contours<L, C, I>(
     image: &I,
-) -> Result<(Labeling<L, I::Space>, ContourHierarchy<I::Space>), Error>
+) -> Result<(Labeling<L, I::Space>, ContourHierarchy<I::Space>), LabelOverflow>
 where
     L: LabelPixel,
     C: Connectivity,

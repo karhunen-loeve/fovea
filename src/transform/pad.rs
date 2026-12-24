@@ -2,8 +2,52 @@
 //! pixels.
 
 use crate::border::FullFrameBorder;
+use crate::error::EmptySource;
 use crate::image::{Image, ImageView};
 use crate::{Error, SignedCoordinate, Size};
+
+/// Why [`pad`] could not produce its result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PadError {
+    /// The image has no pixels, the result has some, and the border
+    /// policy has no value of its own to fill them with.
+    EmptySource(EmptySource),
+    /// A target is smaller than the image along a side. Padding never
+    /// crops: an image larger than the target is reported, not cut down.
+    TargetTooSmall {
+        /// The size of the image.
+        source: Size,
+        /// The rejected target size.
+        target: Size,
+    },
+}
+
+impl From<EmptySource> for PadError {
+    #[inline]
+    fn from(e: EmptySource) -> Self {
+        PadError::EmptySource(e)
+    }
+}
+
+impl From<PadError> for Error {
+    fn from(e: PadError) -> Self {
+        match e {
+            PadError::EmptySource(e) => Error::EmptySource(e),
+            PadError::TargetTooSmall { source, target } => {
+                Error::PadTargetTooSmall { source, target }
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for PadError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // One wording per failure: that of the crate-wide error.
+        Error::from(*self).fmt(f)
+    }
+}
+
+impl std::error::Error for PadError {}
 
 mod sealed {
     use crate::Size;
@@ -11,7 +55,7 @@ mod sealed {
     pub trait Placement {
         /// The size of the result for an image of `source`, and where the
         /// image's origin lies in it.
-        fn place(self, source: Size) -> Result<(Size, usize, usize), crate::Error>;
+        fn place(self, source: Size) -> Result<(Size, usize, usize), super::PadError>;
     }
 }
 
@@ -65,9 +109,9 @@ pub struct Margins {
 ///
 /// # Errors
 ///
-/// - [`Error::PadTargetTooSmall`] if a target is smaller than the image
+/// - [`PadError::TargetTooSmall`] if a target is smaller than the image
 ///   along a side: padding never crops.
-/// - [`Error::EmptySource`] if the image has no pixels, the result has
+/// - [`PadError::EmptySource`] if the image has no pixels, the result has
 ///   some, and the border policy copies from the image. `Constant` needs
 ///   no pixel and fills such a result with its value.
 ///
@@ -119,7 +163,7 @@ pub struct Margins {
 /// let _ = pad(&img, Size::new(4, 4), &Skip)?;
 /// # Ok::<(), fovea::Error>(())
 /// ```
-pub fn pad<I, G, B>(img: &I, geometry: G, border: &B) -> Result<Image<I::Pixel, I::Space>, Error>
+pub fn pad<I, G, B>(img: &I, geometry: G, border: &B) -> Result<Image<I::Pixel, I::Space>, PadError>
 where
     I: ImageView,
     I::Pixel: Copy,
@@ -128,12 +172,9 @@ where
 {
     let (size, left, top) = geometry.place(img.size())?;
     if img.size().area() == 0 && size.area() > 0 {
-        let value =
-            border
-                .value_without_image()
-                .ok_or(Error::EmptySource(crate::error::EmptySource {
-                    target: size,
-                }))?;
+        let value = border
+            .value_without_image()
+            .ok_or(PadError::EmptySource(EmptySource { target: size }))?;
         return Ok(Image::generate_in(size.width, size.height, |_, _| value));
     }
     Ok(Image::generate_in(size.width, size.height, |x, y| {
@@ -147,9 +188,9 @@ where
 impl PadGeometry for Size {}
 
 impl sealed::Placement for Size {
-    fn place(self, source: Size) -> Result<(Size, usize, usize), Error> {
+    fn place(self, source: Size) -> Result<(Size, usize, usize), PadError> {
         if self.width < source.width || self.height < source.height {
-            return Err(Error::PadTargetTooSmall {
+            return Err(PadError::TargetTooSmall {
                 source,
                 target: self,
             });
@@ -161,7 +202,7 @@ impl sealed::Placement for Size {
 impl PadGeometry for Margins {}
 
 impl sealed::Placement for Margins {
-    fn place(self, source: Size) -> Result<(Size, usize, usize), Error> {
+    fn place(self, source: Size) -> Result<(Size, usize, usize), PadError> {
         let grow = |side: usize, a: usize, b: usize| {
             side.checked_add(a)
                 .and_then(|s| s.checked_add(b))
@@ -222,7 +263,7 @@ mod tests {
         for target in [Size::new(2, 2), Size::new(3, 1), Size::new(100, 1)] {
             assert_eq!(
                 pad(&img(), target, &Clamp),
-                Err(Error::PadTargetTooSmall {
+                Err(PadError::TargetTooSmall {
                     source: Size::new(3, 2),
                     target
                 })
@@ -299,7 +340,10 @@ mod tests {
             pad(&empty, Size::new(2, 4), &Mirror),
             pad(&empty, m, &Wrap),
         ] {
-            assert!(matches!(result, Err(Error::EmptySource(..))), "{result:?}");
+            assert!(
+                matches!(result, Err(PadError::EmptySource(..))),
+                "{result:?}"
+            );
         }
     }
 

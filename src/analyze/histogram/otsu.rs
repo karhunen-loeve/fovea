@@ -10,9 +10,9 @@
 //!   [`BinaryMask`] to produce a
 //!   [`BinaryImage`].
 
-use crate::Error;
 use crate::analyze::histogram::strategy::BinningStrategy;
 use crate::analyze::histogram::{Histogram, NaturalBins, histogram};
+use crate::error::ParameterError;
 use crate::image::{BinaryImage, RasterImage};
 use crate::pixel::{ChannelwiseMath, SingleChannel};
 use crate::transform::{BinaryMask, convert_image};
@@ -130,7 +130,7 @@ where
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidParameter`] (Tier 2) only if the
+/// Returns [`ParameterError`] (Tier 2) only if the
 /// internal histogram engine ever does. [`NaturalBins`] has no
 /// configuration to validate, but the `Result` return shape leaves
 /// room for 16-bit overloads that take a caller-supplied
@@ -157,7 +157,7 @@ where
 /// assert!(!mask.pixel_at(0, 0));
 /// assert!(mask.pixel_at(0, 1));
 /// ```
-pub fn otsu_binary_mask<I, P>(image: &I) -> Result<(u8, BinaryImage<I::Space>), Error>
+pub fn otsu_binary_mask<I, P>(image: &I) -> Result<(u8, BinaryImage<I::Space>), ParameterError>
 where
     I: RasterImage<Pixel = P>,
     P: SingleChannel + ChannelwiseMath + From<u8>,

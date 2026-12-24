@@ -2,9 +2,10 @@
 
 use super::engine::{Axis, AxisTables, Bluestein as BluesteinTables, Cplx, Radix2 as Radix2Tables};
 use super::spectrum::{Spectrum, SpectrumSource};
+use crate::Size;
+use crate::error::UnsupportedDftSize;
 use crate::geometry::PixelSpace;
 use crate::image::{Image, RasterImage};
-use crate::{Error, Size};
 
 /// The tables along x and along y.
 type Axes<C> = AxisTables<C>;
@@ -19,9 +20,10 @@ fn is_empty(size: Size) -> bool {
 
 mod sealed {
     use super::{Axes, DftMethod, Spectrum, SpectrumSource};
+    use crate::Size;
+    use crate::error::UnsupportedDftSize;
     use crate::geometry::PixelSpace;
     use crate::image::RasterImage;
-    use crate::{Error, Size};
 
     pub trait Method<P: SpectrumSource> {
         /// The size this method transforms an image of at least `size` at,
@@ -29,7 +31,7 @@ mod sealed {
         fn fit(&self, size: Size) -> Size;
 
         /// The tables of both axes for a transform of `size`.
-        fn tables(&self, size: Size) -> Result<Axes<P::Bin>, Error>;
+        fn tables(&self, size: Size) -> Result<Axes<P::Bin>, UnsupportedDftSize>;
 
         fn transform<I: RasterImage<Pixel = P>>(
             &self,
@@ -110,7 +112,7 @@ where
 ///
 /// The fastest method, for the sizes it accepts: every side a power of
 /// two, or an image with no pixels. Any other size is an
-/// [`Error::UnsupportedDftSize`], so a call never slows down or pads
+/// [`UnsupportedDftSize`], so a call never slows down or pads
 /// behind the caller's back; [`next_size`](Self::next_size) gives the size
 /// to pad to.
 ///
@@ -167,9 +169,9 @@ impl Radix2 {
         Size::new(up(size.width), up(size.height))
     }
 
-    fn axes<P: SpectrumSource>(self, size: Size) -> Result<Axes<P::Bin>, Error> {
+    fn axes<P: SpectrumSource>(self, size: Size) -> Result<Axes<P::Bin>, UnsupportedDftSize> {
         if !self.accepts(size) {
-            return Err(Error::UnsupportedDftSize {
+            return Err(UnsupportedDftSize {
                 method: "Radix2",
                 size,
             });
@@ -188,8 +190,8 @@ impl Radix2 {
 }
 
 impl<P: SpectrumSource> DftMethod<P> for Radix2 {
-    type Output<S: PixelSpace> = Result<Spectrum<P, S>, Error>;
-    type InverseOutput<S: PixelSpace> = Result<Image<P, S>, Error>;
+    type Output<S: PixelSpace> = Result<Spectrum<P, S>, UnsupportedDftSize>;
+    type InverseOutput<S: PixelSpace> = Result<Image<P, S>, UnsupportedDftSize>;
 }
 
 impl<P: SpectrumSource> sealed::Method<P> for Radix2 {
@@ -197,7 +199,7 @@ impl<P: SpectrumSource> sealed::Method<P> for Radix2 {
         self.next_size(size)
     }
 
-    fn tables(&self, size: Size) -> Result<Axes<P::Bin>, Error> {
+    fn tables(&self, size: Size) -> Result<Axes<P::Bin>, UnsupportedDftSize> {
         self.axes::<P>(size)
     }
 
@@ -290,7 +292,7 @@ impl<P: SpectrumSource> sealed::Method<P> for Bluestein {
         size
     }
 
-    fn tables(&self, size: Size) -> Result<Axes<P::Bin>, Error> {
+    fn tables(&self, size: Size) -> Result<Axes<P::Bin>, UnsupportedDftSize> {
         Ok(self.axes(size))
     }
 
@@ -389,7 +391,7 @@ impl<P: SpectrumSource> sealed::Method<P> for Auto {
         Radix2.next_size(size)
     }
 
-    fn tables(&self, size: Size) -> Result<Axes<P::Bin>, Error> {
+    fn tables(&self, size: Size) -> Result<Axes<P::Bin>, UnsupportedDftSize> {
         Ok(self.axes(size))
     }
 
@@ -723,11 +725,11 @@ mod tests {
     #[test]
     fn radix2_rejects_a_side_that_is_not_a_power_of_two() {
         let img = Image::fill(12, 8, MonoF32::new(1.0));
-        let unsupported = Error::UnsupportedDftSize {
+        let unsupported = UnsupportedDftSize {
             method: "Radix2",
             size: Size::new(12, 8),
         };
-        assert_eq!(dft(&img, Radix2), Err(unsupported.clone()));
+        assert_eq!(dft(&img, Radix2), Err(unsupported));
         // Nor does it invert a spectrum of that size, whoever computed it.
         assert_eq!(dft(&img, Auto).inverse(Radix2), Err(unsupported));
     }

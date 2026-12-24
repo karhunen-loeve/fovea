@@ -9,9 +9,9 @@
 //! unsigned channel), integer-exact `i128` comparison, clipped-window
 //! edges, strict `>` boundary — is explained inline with each item below.
 
+use crate::error::AccumulatorOverflow;
 use std::ops::Sub;
 
-use crate::Error;
 use crate::analyze::integral::{IntegralImage, integral_image};
 use crate::image::{BinaryImage, Image, ImageView, RasterImage, RasterImageMut};
 use crate::pixel::{IntegralPixel, Mono32, Mono64, MonoF64};
@@ -52,11 +52,11 @@ pub trait AdaptiveAccumulator: sealed::Sealed + Copy + Sub<Output = Self> {
     /// accumulator. Delegates to
     /// [`integral_image`](crate::analyze::integral::integral_image), so it
     /// inherits the `O(1)` pre-flight overflow check
-    /// ([`Error::AccumulatorOverflow`]). Keeping the call inside each
+    /// ([`AccumulatorOverflow`]). Keeping the call inside each
     /// concrete impl is what lets the public `adaptive_threshold` discharge
     /// the integral engine's crate-private capacity bound without naming it.
     #[doc(hidden)]
-    fn integral_of<I>(image: &I) -> Result<IntegralImage<Self>, Error>
+    fn integral_of<I>(image: &I) -> Result<IntegralImage<Self>, AccumulatorOverflow>
     where
         I: RasterImage,
         I::Pixel: IntegralPixel<Self>;
@@ -77,7 +77,7 @@ impl AdaptiveAccumulator for Mono32 {
     type BiasValue = i64;
 
     #[inline]
-    fn integral_of<I>(image: &I) -> Result<IntegralImage<Self>, Error>
+    fn integral_of<I>(image: &I) -> Result<IntegralImage<Self>, AccumulatorOverflow>
     where
         I: RasterImage,
         I::Pixel: IntegralPixel<Self>,
@@ -99,7 +99,7 @@ impl AdaptiveAccumulator for Mono64 {
     type BiasValue = i64;
 
     #[inline]
-    fn integral_of<I>(image: &I) -> Result<IntegralImage<Self>, Error>
+    fn integral_of<I>(image: &I) -> Result<IntegralImage<Self>, AccumulatorOverflow>
     where
         I: RasterImage,
         I::Pixel: IntegralPixel<Self>,
@@ -121,7 +121,7 @@ impl AdaptiveAccumulator for MonoF64 {
     type BiasValue = f64;
 
     #[inline]
-    fn integral_of<I>(image: &I) -> Result<IntegralImage<Self>, Error>
+    fn integral_of<I>(image: &I) -> Result<IntegralImage<Self>, AccumulatorOverflow>
     where
         I: RasterImage,
         I::Pixel: IntegralPixel<Self>,
@@ -256,7 +256,7 @@ impl<A: AdaptiveAccumulator> PartialEq for Bias<A> {
 ///
 /// # Errors — Tier 2
 ///
-/// Returns [`Error::AccumulatorOverflow`] if `A` is too narrow for an
+/// Returns [`AccumulatorOverflow`] if `A` is too narrow for an
 /// image of these dimensions — the same data-dependent failure surfaced by
 /// the integral pre-flight. Choose a wider accumulator.
 ///
@@ -286,7 +286,7 @@ pub fn adaptive_threshold<I, A>(
     image: &I,
     window: OddWindowSide,
     offset: Bias<A>,
-) -> Result<BinaryImage<I::Space>, Error>
+) -> Result<BinaryImage<I::Space>, AccumulatorOverflow>
 where
     I: RasterImage,
     I::Pixel: IntegralPixel<A>,
@@ -307,7 +307,7 @@ where
 ///
 /// # Errors — Tier 2
 ///
-/// Returns [`Error::AccumulatorOverflow`] on pre-flight failure (see
+/// Returns [`AccumulatorOverflow`] on pre-flight failure (see
 /// [`adaptive_threshold`]).
 ///
 /// # Panics — Tier 3
@@ -319,7 +319,7 @@ pub fn adaptive_threshold_into<I, A>(
     window: OddWindowSide,
     offset: Bias<A>,
     out: &mut BinaryImage<I::Space>,
-) -> Result<(), Error>
+) -> Result<(), AccumulatorOverflow>
 where
     I: RasterImage,
     I::Pixel: IntegralPixel<A>,
@@ -517,10 +517,7 @@ mod tests {
         // integral pre-flight regardless of pixel data (worst-case bound).
         let img = Image::<Mono8>::zero(5000, 5000);
         let err = adaptive_threshold::<_, Mono32>(&img, win(3), Bias::new(0)).unwrap_err();
-        assert!(
-            matches!(err, Error::AccumulatorOverflow(..)),
-            "expected AccumulatorOverflow, got {err:?}"
-        );
+        assert!(err.required_capacity > err.accumulator_capacity);
     }
 
     #[test]

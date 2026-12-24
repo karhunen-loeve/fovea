@@ -17,8 +17,8 @@
 //! stays fully available.
 
 use crate::border::Mirror;
-use crate::error::Error;
 use crate::geometry::PixelSpace;
+use crate::image::PyramidError;
 use crate::image::{
     Dyadic, Image, ImageRef, ImageRefMut, ImageView, ImageViewMut, LevelChain, OriginOffset,
     PlacedImage, PlacedPyramid, Pyramid, PyramidLevel, RasterImage, ScaledImage, ScaledPyramid,
@@ -151,7 +151,7 @@ where
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidPyrUpTarget`] if `target.width ∉ {2·w − 1, 2·w}`
+/// Returns [`PyramidError::InvalidPyrUpTarget`] if `target.width ∉ {2·w − 1, 2·w}`
 /// or `target.height ∉ {2·h − 1, 2·h}` — the caller named a size this
 /// image cannot be the `pyr_down` of. Because the valid target is a
 /// relation between two runtime sizes (often originating from camera or
@@ -175,7 +175,7 @@ where
 /// assert!((restored.pixel_at(4, 3).0 - 0.25).abs() < 1e-6);
 /// # Ok::<(), fovea::Error>(())
 /// ```
-pub fn pyr_up<I, P, Acc>(image: &I, target: Size) -> Result<Image<P, I::Space>, Error>
+pub fn pyr_up<I, P, Acc>(image: &I, target: Size) -> Result<Image<P, I::Space>, PyramidError>
 where
     I: RasterImage<Pixel = P>,
     P: LinearPixel<f32, Accumulator = Acc> + LinearSpace + ZeroablePixel + FromLinear<Acc>,
@@ -197,7 +197,7 @@ where
     }
     let (w, h) = (image.width(), image.height());
     if !doubles(target.width, w) || !doubles(target.height, h) {
-        return Err(Error::InvalidPyrUpTarget {
+        return Err(PyramidError::InvalidPyrUpTarget {
             source: image.size(),
             target,
         });
@@ -786,11 +786,12 @@ mod tests {
         // used to wrap in the validation arithmetic (aborting in debug
         // builds); they must simply be rejected.
         let wide: Image<MonoF32> = Image::zero(usize::MAX, 0);
-        let result: Result<Image<MonoF32>, Error> = pyr_up(&wide, Size::new(4, 4));
+        let result: Result<Image<MonoF32>, PyramidError> = pyr_up(&wide, Size::new(4, 4));
         assert!(result.is_err());
 
         let src = Image::fill(4, 4, MonoF32::new(0.5));
-        let result: Result<Image<MonoF32>, Error> = pyr_up(&src, Size::new(usize::MAX, usize::MAX));
+        let result: Result<Image<MonoF32>, PyramidError> =
+            pyr_up(&src, Size::new(usize::MAX, usize::MAX));
         assert!(result.is_err());
     }
 
@@ -800,10 +801,10 @@ mod tests {
         // report the rejected target and the source size.
         let src = Image::fill(4, 4, MonoF32::new(0.5));
         for target in [Size::new(9, 8), Size::new(6, 8), Size::new(8, 10)] {
-            let result: Result<Image<MonoF32>, Error> = pyr_up(&src, target);
+            let result: Result<Image<MonoF32>, PyramidError> = pyr_up(&src, target);
             assert_eq!(
                 result.unwrap_err(),
-                Error::InvalidPyrUpTarget {
+                PyramidError::InvalidPyrUpTarget {
                     source: Size::new(4, 4),
                     target,
                 },

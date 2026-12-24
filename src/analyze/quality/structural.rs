@@ -5,7 +5,7 @@
 //! and [`SsimParams`] carries the window and the stabilizing constants. See
 //! the [module docs](super) for the full-scale value both need.
 
-use crate::error::{ParameterError, Requirement, Value};
+use crate::error::{ParameterError, Requirement, SizeMismatch, Value};
 use crate::geometry::Pixels;
 use crate::image::{
     Image, ImageView, ImageViewMut, MAX_RADIUS, RasterImage, RasterImageMut, gaussian_kernel_1d,
@@ -19,6 +19,49 @@ use crate::analyze::statistics::StatisticsChannel;
 use crate::border::Skip;
 
 use super::PeakValue;
+
+/// Why [`ssim`] or [`ssim_map`] could not compare two images.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SsimError {
+    /// The two images have different dimensions.
+    SizeMismatch(SizeMismatch),
+    /// The window, whose size follows from the σ in the parameters, is
+    /// larger than the image along a side, so no position has the whole
+    /// window inside the frame.
+    WindowLargerThanImage {
+        /// The dimensions of the window.
+        window: Size,
+        /// The dimensions of the image.
+        image: Size,
+    },
+}
+
+impl From<SizeMismatch> for SsimError {
+    #[inline]
+    fn from(e: SizeMismatch) -> Self {
+        SsimError::SizeMismatch(e)
+    }
+}
+
+impl From<SsimError> for Error {
+    fn from(e: SsimError) -> Self {
+        match e {
+            SsimError::SizeMismatch(e) => Error::SizeMismatch(e),
+            SsimError::WindowLargerThanImage { window, image } => {
+                Error::WindowLargerThanImage { window, image }
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for SsimError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // One wording per failure: that of the crate-wide error.
+        Error::from(*self).fmt(f)
+    }
+}
+
+impl std::error::Error for SsimError {}
 
 /// Window and stabilizing constants for [`ssim`] and [`ssim_map`].
 ///
@@ -235,8 +278,8 @@ impl SsimParams {
 ///
 /// # Errors — Tier 2
 ///
-/// - [`Error::SizeMismatch`] if the two images have different dimensions.
-/// - [`Error::WindowLargerThanImage`] if the window does not fit: an image
+/// - [`SsimError::SizeMismatch`] if the two images have different dimensions.
+/// - [`SsimError::WindowLargerThanImage`] if the window does not fit: an image
 ///   narrower or shorter than [`SsimParams::window_size`] has no position
 ///   where the full window lies inside the frame, and there is nothing to
 ///   average.
@@ -264,7 +307,7 @@ impl SsimParams {
 /// assert!(ssim(&checker, &inverted, params)? < 0.0);
 /// # Ok::<(), fovea::Error>(())
 /// ```
-pub fn ssim<A, B, P>(a: &A, b: &B, params: SsimParams) -> Result<f64, Error>
+pub fn ssim<A, B, P>(a: &A, b: &B, params: SsimParams) -> Result<f64, SsimError>
 where
     A: RasterImage<Pixel = P>,
     B: RasterImage<Pixel = P, Space = A::Space>,
@@ -388,7 +431,7 @@ pub fn ssim_map<A, B, P>(
     a: &A,
     b: &B,
     params: SsimParams,
-) -> Result<Image<MonoF64, A::Space>, Error>
+) -> Result<Image<MonoF64, A::Space>, SsimError>
 where
     A: RasterImage<Pixel = P>,
     B: RasterImage<Pixel = P, Space = A::Space>,
@@ -396,7 +439,7 @@ where
     P::Channel: StatisticsChannel,
 {
     if a.size() != b.size() {
-        return Err(Error::SizeMismatch(crate::error::SizeMismatch {
+        return Err(SsimError::SizeMismatch(SizeMismatch {
             expected: a.size(),
             actual: b.size(),
         }));
@@ -404,7 +447,7 @@ where
 
     let window = params.window_size();
     if a.width() < window || a.height() < window {
-        return Err(Error::WindowLargerThanImage {
+        return Err(SsimError::WindowLargerThanImage {
             window: Size::new(window, window),
             image: a.size(),
         });
@@ -765,7 +808,7 @@ mod tests {
         let other: Image<Mono8> = Image::fill(10, 32, Mono8::new(0));
         assert_eq!(
             ssim_map(&small, &other, params).unwrap_err(),
-            Error::WindowLargerThanImage {
+            SsimError::WindowLargerThanImage {
                 window: Size::new(11, 11),
                 image: Size::new(10, 32),
             }
@@ -786,7 +829,7 @@ mod tests {
         let b: Image<Mono8> = Image::fill(32, 33, Mono8::new(0));
         assert_eq!(
             ssim(&a, &b, params),
-            Err(Error::SizeMismatch(crate::error::SizeMismatch {
+            Err(SsimError::SizeMismatch(SizeMismatch {
                 expected: Size::new(32, 32),
                 actual: Size::new(32, 33),
             }))

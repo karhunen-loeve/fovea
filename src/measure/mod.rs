@@ -95,6 +95,6 @@ pub use edges::{
     Edge, EdgePair, Edges, MinContrast, Neighbors, PairRule, Polarity, StrongestOfRun,
 };
 pub use fit::{
-    AllPoints, Estimator, Fit, Fitzgibbon, Huber, OutlierRule, Taubin, TotalLeastSquares, Tukey,
-    fit,
+    AllPoints, Estimator, Fit, FitError, Fitzgibbon, Huber, OutlierRule, Taubin, TotalLeastSquares,
+    Tukey, fit,
 };

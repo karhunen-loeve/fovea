@@ -3,14 +3,15 @@
 use core::f64::consts::TAU;
 use core::marker::PhantomData;
 
+use crate::Angle;
 use crate::analyze::sampling::sample;
 use crate::border::BorderPolicy;
+use crate::error::CaliperOutsideImage;
 use crate::error::{ParameterError, Requirement, Value};
 use crate::geometry::{Length, PixelSpace, Pixels, Point};
 use crate::image::ImageView;
 use crate::pixel::{HomogeneousPixel, LinearPixel, LinearSpace, SingleChannel};
 use crate::transform::InterpolationKernel;
-use crate::{Angle, Error};
 
 /// The most samples a caliper takes along its path, and the most lines
 /// on each side of its centre line across it.
@@ -459,7 +460,7 @@ impl<S> Profile<S> {
 ///
 /// # Errors
 ///
-/// [`Error::CaliperOutsideImage`] if a tap of the kernel falls outside the
+/// [`CaliperOutsideImage`] if a tap of the kernel falls outside the
 /// image under a policy that does not extend it, such as `Skip`, naming the
 /// first position at which it happens; under any policy also for a
 /// position further than 2⁵² pixels from the origin, where the sampler has
@@ -468,8 +469,9 @@ impl<S> Profile<S> {
 /// # Example
 ///
 /// ```
-/// use fovea::{Error, Length, Point};
+/// use fovea::{Length, Point};
 /// use fovea::border::Skip;
+/// use fovea::error::CaliperOutsideImage;
 /// use fovea::image::Image;
 /// use fovea::measure::{Caliper, profile};
 /// use fovea::pixel::Mono8;
@@ -489,7 +491,7 @@ impl<S> Profile<S> {
 /// )?;
 /// assert_eq!(
 ///     profile(&img, &edge, CatmullRom, &Skip),
-///     Err(Error::CaliperOutsideImage { sample: 0 })
+///     Err(CaliperOutsideImage { sample: 0 })
 /// );
 /// # Ok::<(), fovea::Error>(())
 /// ```
@@ -498,7 +500,7 @@ pub fn profile<I, K, B, Q>(
     caliper: &Caliper<I::Space>,
     kernel: K,
     border: &B,
-) -> Result<Profile<I::Space>, Error>
+) -> Result<Profile<I::Space>, CaliperOutsideImage>
 where
     I: ImageView,
     I::Pixel: SingleChannel + LinearPixel<Accumulator = Q> + LinearSpace,
@@ -517,7 +519,7 @@ where
             let [x, y] = caliper.position(s, offset);
             match sample(image, Point::new(x, y), kernel, border) {
                 Some(q) => sum += q.channel(0).into(),
-                None => return Err(Error::CaliperOutsideImage { sample: i }),
+                None => return Err(CaliperOutsideImage { sample: i }),
             }
         }
         values.push(sum / caliper.lines as f64);
@@ -662,7 +664,7 @@ mod tests {
         let cal = Caliper::try_segment(p(4.0, 8.0), p(15.5, 8.0), l(0.0), l(0.5)).unwrap();
         assert_eq!(
             profile(&img, &cal, CatmullRom, &Skip),
-            Err(Error::CaliperOutsideImage { sample: 21 })
+            Err(CaliperOutsideImage { sample: 21 })
         );
         let clamped = profile(&img, &cal, CatmullRom, &Clamp).unwrap();
         assert!(clamped.values().iter().all(|&v| (v - 50.0).abs() < 1e-4));

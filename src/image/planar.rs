@@ -1,4 +1,4 @@
-use crate::error::SizeMismatch;
+use crate::error::{ChannelCountMismatch, SizeMismatch};
 use crate::geometry::{PixelSpace, Pixels};
 use crate::image::{Image, ImageView};
 use crate::{
@@ -7,6 +7,47 @@ use crate::{
     pixel::{Array, HomogeneousPixel, MAX_PIXEL_SIZE, PlainChannel, ZeroablePixel},
 };
 use std::mem::size_of;
+
+/// Why [`ImagePlanes::try_from_planes`] rejected its planes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanesError {
+    /// The number of planes is not the pixel type's channel count.
+    ChannelCountMismatch(ChannelCountMismatch),
+    /// A plane differs in size from the first.
+    SizeMismatch(SizeMismatch),
+}
+
+impl From<ChannelCountMismatch> for PlanesError {
+    #[inline]
+    fn from(e: ChannelCountMismatch) -> Self {
+        PlanesError::ChannelCountMismatch(e)
+    }
+}
+
+impl From<SizeMismatch> for PlanesError {
+    #[inline]
+    fn from(e: SizeMismatch) -> Self {
+        PlanesError::SizeMismatch(e)
+    }
+}
+
+impl From<PlanesError> for Error {
+    fn from(e: PlanesError) -> Self {
+        match e {
+            PlanesError::ChannelCountMismatch(e) => Error::ChannelCountMismatch(e),
+            PlanesError::SizeMismatch(e) => Error::SizeMismatch(e),
+        }
+    }
+}
+
+impl core::fmt::Display for PlanesError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // One wording per failure: that of the crate-wide error.
+        Error::from(*self).fmt(f)
+    }
+}
+
+impl std::error::Error for PlanesError {}
 
 /// Planar image storage — each channel is stored as a separate [`Image`].
 ///
@@ -241,8 +282,8 @@ impl<P: HomogeneousPixel, S: PixelSpace> ImagePlanes<P, S> {
     /// Constructs an `ImagePlanes` from a `Vec` of per-channel images.
     ///
     /// Returns `Err` if:
-    /// - `planes.len() != P::CHANNEL_COUNT` → [`Error::ChannelCountMismatch`]
-    /// - Any plane has a different size than the first → [`Error::SizeMismatch`]
+    /// - `planes.len() != P::CHANNEL_COUNT` → [`PlanesError::ChannelCountMismatch`]
+    /// - Any plane has a different size than the first → [`PlanesError::SizeMismatch`]
     ///
     /// # Example
     /// ```
@@ -257,9 +298,9 @@ impl<P: HomogeneousPixel, S: PixelSpace> ImagePlanes<P, S> {
     /// let planes = ImagePlanes::<Rgb8>::try_from_planes(planes_vec).unwrap();
     /// assert_eq!(planes.channel_count(), 3);
     /// ```
-    pub fn try_from_planes(planes_vec: Vec<Image<P::Channel, S>>) -> Result<Self, Error> {
+    pub fn try_from_planes(planes_vec: Vec<Image<P::Channel, S>>) -> Result<Self, PlanesError> {
         if planes_vec.len() != P::CHANNEL_COUNT {
-            return Err(Error::ChannelCountMismatch(
+            return Err(PlanesError::ChannelCountMismatch(
                 crate::error::ChannelCountMismatch {
                     expected: P::CHANNEL_COUNT,
                     actual: planes_vec.len(),
@@ -268,7 +309,7 @@ impl<P: HomogeneousPixel, S: PixelSpace> ImagePlanes<P, S> {
         }
         let size = planes_vec[0].size(); // safe: CHANNEL_COUNT >= 1
         if let Some(bad) = planes_vec.iter().skip(1).find(|p| p.size() != size) {
-            return Err(Error::SizeMismatch(SizeMismatch {
+            return Err(PlanesError::SizeMismatch(SizeMismatch {
                 expected: size,
                 actual: bad.size(),
             }));
