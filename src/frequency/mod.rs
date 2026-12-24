@@ -96,7 +96,7 @@ mod filters;
 mod method;
 mod spectrum;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 mod units;
 
 pub use convolve::convolve;

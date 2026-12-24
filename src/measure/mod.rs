@@ -89,6 +89,8 @@ mod caliper;
 mod edges;
 mod estimators;
 mod fit;
+#[cfg(test)]
+pub(crate) mod synth;
 
 pub use caliper::{Caliper, MAX_CALIPER_SAMPLES, Profile, profile};
 pub use edges::{
