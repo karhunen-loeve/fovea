@@ -19,7 +19,7 @@ use core::marker::PhantomData;
 
 use crate::geometry::{PixelSpace, Pixels, Point};
 use crate::image::RasterImage;
-use crate::pixel::{ChannelwiseMath, SingleChannel};
+use crate::pixel::{ChannelwiseMath, LinearSpace, SingleChannel};
 use crate::{Angle, Fold};
 
 use super::summary::StatisticsChannel;
@@ -480,11 +480,26 @@ pub(crate) fn axis_eccentricity(mu20: f64, mu02: f64, mu11: f64) -> f64 {
 /// // ERROR: `Label32: ChannelwiseMath` is not satisfied.
 /// let _ = image_moments(&labels);
 /// ```
+///
+/// A moment sums values over positions, so the values must be proportional
+/// to light: the pixel must be [`LinearSpace`]. On gamma-encoded values the
+/// bright pixels weigh too little and the centroid of a grey blob moves.
+/// Convert an sRGB image to linear values first:
+///
+/// ```compile_fail,E0277
+/// use fovea::analyze::statistics::image_moments;
+/// use fovea::image::Image;
+/// use fovea::pixel::SrgbMono8;
+///
+/// let gray = Image::fill(4, 4, SrgbMono8::new(128));
+/// // ERROR: `SrgbMono8: LinearSpace` is not satisfied.
+/// let _ = image_moments(&gray);
+/// ```
 #[must_use]
 pub fn image_moments<I, P>(image: &I) -> ImageMoments<I::Space>
 where
     I: RasterImage<Pixel = P>,
-    P: SingleChannel + ChannelwiseMath,
+    P: SingleChannel + ChannelwiseMath + LinearSpace,
     P::Channel: StatisticsChannel,
 {
     let mut moments = ImageMoments::default();

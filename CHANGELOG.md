@@ -111,8 +111,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `HomogeneousPixel<Channels = [Self::Channel; 1]>`; the trait is sealed,
   so no implementation outside the crate is affected.
 
+- **Breaking: `image_moments` requires `LinearSpace`.** A moment sums
+  pixel values over positions, which is only meaningful for values
+  proportional to light. Every `Mono` and Bayer type has the marker, so
+  this rejects no pixel type that `image_moments` accepted in v0.6.0; it
+  keeps the sRGB grey types out, which are `SingleChannel` from this
+  release on.
+
 ### Added
 
+- `SrgbMono8` and `SrgbMono16` are `SingleChannel`, as every other pixel
+  type with one channel already was, and `SrgbMono8` implements
+  `From<u8>`. `otsu_binary_mask` and `hysteresis_threshold` therefore
+  accept an sRGB grey image: a threshold compares values, and gamma
+  encoding keeps their order.
 - The single-record shape of `image_statistics()`, `ChannelStatistics<C>`,
   is accepted for every pixel type with one channel. It was limited to
   `SingleChannel` types, which left out `SrgbMono8`.

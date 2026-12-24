@@ -417,4 +417,17 @@ mod tests {
         let (via_mask, _) = otsu_binary_mask(&img).unwrap();
         assert_eq!(via_mask, direct);
     }
+
+    #[test]
+    fn srgb_gray_takes_the_cut_of_the_same_values_as_mono() {
+        // A threshold compares values, and the order of gamma-encoded
+        // values is that of the intensities.
+        use crate::pixel::{Mono8, SrgbMono8};
+        let value = |x: usize| if x < 4 { 10 } else { 200 };
+        let mono = crate::image::Image::generate(8, 2, |x, _| Mono8::new(value(x)));
+        let srgb = crate::image::Image::generate(8, 2, |x, _| SrgbMono8::new(value(x)));
+        let (cut, _) = otsu_binary_mask(&mono).unwrap();
+        let (srgb_cut, _) = otsu_binary_mask(&srgb).unwrap();
+        assert_eq!(cut, srgb_cut);
+    }
 }

@@ -706,3 +706,15 @@ impl_origin_invariant_pixel!(
     SrgbBgr16,
     SrgbBgra16,
 );
+
+// One channel each, so both take the single-channel operations. That says
+// nothing about arithmetic: an operation that mixes values across positions
+// asks for `LinearSpace` as well, which gamma-encoded pixels do not have.
+crate::pixel::pixel_traits::impl_single_channel!(SrgbMono8, SrgbMono16);
+
+impl From<u8> for SrgbMono8 {
+    #[inline]
+    fn from(v: u8) -> Self {
+        SrgbMono8::new(v)
+    }
+}
