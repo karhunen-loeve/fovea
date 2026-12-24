@@ -268,13 +268,27 @@ impl SsimParams {
 /// # Single channel by a compile-time bound
 ///
 /// SSIM is defined on one intensity signal: `C1` and `C2` are fractions of one
-/// dynamic range, and the paper computes on luminance. Colour SSIM has no
+/// dynamic range, and the paper computes on the grey values of an image as
+/// stored. Colour SSIM has no
 /// settled definition — per channel then averaged, on Y'CbCr, on luma alone —
 /// so this crate declines to pick one silently, and a multi-channel pixel type
 /// simply does not compile. Convert first and name the choice:
 /// `convert_image(&rgb, Luminance(Bt709))` for a grey reading, or compare planes for
-/// the per-channel one. This is the same bound, for the same reason, as
-/// [`image_moments`](crate::analyze::statistics::image_moments).
+/// the per-channel one.
+///
+/// # Gamma-encoded pixels are accepted
+///
+/// Most functions of this crate that average over neighbouring pixels ask
+/// for linear values. This one does not, on purpose. SSIM is published on
+/// the pixel values as stored, which for an 8-bit file are gamma-encoded,
+/// and it scores how alike two images look, not how much light they hold.
+/// So [`SrgbMono8`](crate::pixel::SrgbMono8) is accepted, and on such an
+/// image the score is the one the paper defines.
+///
+/// The score depends on the encoding. The same scene scores differently
+/// from linear values than from gamma-encoded ones, so compare scores only
+/// where the encoding is the same. Both images must have the same pixel
+/// type, so the two encodings cannot be mixed in one call.
 ///
 /// # Errors — Tier 2
 ///
@@ -1037,5 +1051,28 @@ mod tests {
         // The kernel weights the engine carries are `f32`, so parity with an
         // `f64` hand computation is bounded by that, not by `f64` epsilon.
         assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
+    }
+
+    #[test]
+    fn gamma_encoded_gray_scores_from_the_stored_values() {
+        // SSIM is defined on the values as stored, so an sRGB grey image
+        // scores exactly as a `Mono8` image holding the same numbers.
+        use crate::pixel::SrgbMono8;
+        let a = checkerboard(32, 4);
+        let b = Image::generate(32, 32, |x, y| {
+            Mono8::new(a.pixel_at(x, y).value().saturating_add((x % 3) as u8 * 20))
+        });
+        let srgb_a = Image::generate(32, 32, |x, y| SrgbMono8::new(a.pixel_at(x, y).value()));
+        let srgb_b = Image::generate(32, 32, |x, y| SrgbMono8::new(b.pixel_at(x, y).value()));
+
+        let mono = ssim(&a, &b, reference_params()).unwrap();
+        let srgb = ssim(
+            &srgb_a,
+            &srgb_b,
+            SsimParams::reference(PeakValue::of_pixel::<SrgbMono8>()),
+        )
+        .unwrap();
+        assert!(mono < 1.0);
+        assert_eq!(srgb, mono);
     }
 }

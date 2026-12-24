@@ -125,6 +125,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `From<u8>`. `otsu_binary_mask` and `hysteresis_threshold` therefore
   accept an sRGB grey image: a threshold compares values, and gamma
   encoding keeps their order.
+- `ssim` and `ssim_map` accept an sRGB grey image. SSIM is published on
+  the pixel values as stored, so on a gamma-encoded image the score is
+  the one the paper defines. The score depends on the encoding: compare
+  scores only where the encoding is the same.
 - The single-record shape of `image_statistics()`, `ChannelStatistics<C>`,
   is accepted for every pixel type with one channel. It was limited to
   `SingleChannel` types, which left out `SrgbMono8`.

@@ -177,6 +177,27 @@ where
 /// let stats: [ChannelStatistics<_>; 4] = image_statistics(&image);
 /// ```
 ///
+/// # Gamma-encoded pixels
+///
+/// The statistics describe the values as stored. On a gamma-encoded image
+/// the minimum and the maximum are unaffected, since the encoding keeps the
+/// order of values. The mean and the deviation are those of the stored
+/// numbers, which is not the mean of the light. Convert to a linear pixel
+/// type first if the light is what you want to measure.
+///
+/// ```
+/// use fovea::analyze::statistics::{ChannelStatistics, image_statistics};
+/// use fovea::image::Image;
+/// use fovea::pixel::SrgbMono8;
+///
+/// // One black and one white pixel, gamma-encoded.
+/// let image = Image::generate(2, 1, |x, _| SrgbMono8::new(if x == 0 { 0 } else { 255 }));
+///
+/// let stats: ChannelStatistics<_> = image_statistics(&image);
+/// // The mean of the stored values. Half the light would be stored as 188.
+/// assert!((stats.mean().unwrap() - 127.5).abs() < 1e-9);
+/// ```
+///
 /// # Example
 ///
 /// ```
