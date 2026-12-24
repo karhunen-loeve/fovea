@@ -309,10 +309,10 @@ mod tests {
         // (see preflight tests for the threshold derivation).
         let img = Image::<Mono8>::zero(5000, 5000);
         let err = integral_image::<_, Mono32>(&img).unwrap_err();
-        let Error::AccumulatorOverflow {
+        let Error::AccumulatorOverflow(crate::error::AccumulatorOverflow {
             required_capacity,
             accumulator_capacity,
-        } = err
+        }) = err
         else {
             panic!("expected AccumulatorOverflow, got {:?}", err);
         };

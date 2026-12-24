@@ -188,7 +188,9 @@ where
             size.height,
             method.convert(value),
         )),
-        None => Err(Error::EmptySource { target: size }),
+        None => Err(Error::EmptySource(crate::error::EmptySource {
+            target: size,
+        })),
     })
 }
 
@@ -621,7 +623,10 @@ mod tests {
         let target = Size::new(2, 2);
         let failed: Result<Image<MonoF32>, Error> =
             remap(&empty, &DestToSource(id), Bilinear, &Clamp, target);
-        assert_eq!(failed, Err(Error::EmptySource { target }));
+        assert_eq!(
+            failed,
+            Err(Error::EmptySource(crate::error::EmptySource { target }))
+        );
         let filled: Image<MonoF32> = remap(
             &empty,
             &DestToSource(id),
@@ -633,7 +638,10 @@ mod tests {
         assert_eq!(filled, Image::fill(2, 2, MonoF32::new(3.0)));
         let table = DestToSourceTable::new(&DestToSource(id), target);
         let failed: Result<Image<MonoF32>, Error> = table.remap(&empty, Bilinear, &Clamp);
-        assert_eq!(failed, Err(Error::EmptySource { target }));
+        assert_eq!(
+            failed,
+            Err(Error::EmptySource(crate::error::EmptySource { target }))
+        );
         assert_eq!(
             table
                 .remap(&empty, Bilinear, &Constant(MonoF32::new(3.0)))

@@ -1,3 +1,4 @@
+use crate::error::SizeMismatch;
 use crate::geometry::{PixelSpace, Pixels};
 use crate::image::{Image, ImageView};
 use crate::{
@@ -115,7 +116,7 @@ impl<P: HomogeneousPixel, S: PixelSpace> ImagePlanes<P, S> {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::SizeMismatch`] if `new_plane.size() != self.size()` —
+    /// Returns [`SizeMismatch`](crate::error::SizeMismatch) if `new_plane.size() != self.size()` —
     /// the incoming plane is image data that may originate anywhere, so a
     /// wrong size is a data error, not a caller contract. (The same split
     /// as `i32::from_str_radix`: the data half errors, the constant half
@@ -141,14 +142,14 @@ impl<P: HomogeneousPixel, S: PixelSpace> ImagePlanes<P, S> {
         &mut self,
         index: usize,
         new_plane: Image<P::Channel, S>,
-    ) -> Result<Image<P::Channel, S>, Error> {
+    ) -> Result<Image<P::Channel, S>, SizeMismatch> {
         assert!(
             index < P::CHANNEL_COUNT,
             "plane index {index} out of bounds for {} channels",
             P::CHANNEL_COUNT
         );
         if new_plane.size() != self.size {
-            return Err(Error::SizeMismatch {
+            return Err(SizeMismatch {
                 expected: self.size,
                 actual: new_plane.size(),
             });
@@ -205,7 +206,7 @@ impl<P: HomogeneousPixel, S: PixelSpace> ImagePlanes<P, S> {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::SizeMismatch`] if any plane has a different size
+    /// Returns [`SizeMismatch`](crate::error::SizeMismatch) if any plane has a different size
     /// than the first.
     ///
     /// # Example
@@ -222,13 +223,13 @@ impl<P: HomogeneousPixel, S: PixelSpace> ImagePlanes<P, S> {
     /// ```
     pub fn try_from_array(
         planes: <P::Channels as Array<P::Channel>>::Map<Image<P::Channel, S>>,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, SizeMismatch> {
         let slices = planes.as_ref();
         assert!(!slices.is_empty(), "pixel type has zero channels");
         let size = slices[0].size();
         for plane in slices.iter().skip(1) {
             if plane.size() != size {
-                return Err(Error::SizeMismatch {
+                return Err(SizeMismatch {
                     expected: size,
                     actual: plane.size(),
                 });
@@ -258,17 +259,19 @@ impl<P: HomogeneousPixel, S: PixelSpace> ImagePlanes<P, S> {
     /// ```
     pub fn try_from_planes(planes_vec: Vec<Image<P::Channel, S>>) -> Result<Self, Error> {
         if planes_vec.len() != P::CHANNEL_COUNT {
-            return Err(Error::ChannelCountMismatch {
-                expected: P::CHANNEL_COUNT,
-                actual: planes_vec.len(),
-            });
+            return Err(Error::ChannelCountMismatch(
+                crate::error::ChannelCountMismatch {
+                    expected: P::CHANNEL_COUNT,
+                    actual: planes_vec.len(),
+                },
+            ));
         }
         let size = planes_vec[0].size(); // safe: CHANNEL_COUNT >= 1
         if let Some(bad) = planes_vec.iter().skip(1).find(|p| p.size() != size) {
-            return Err(Error::SizeMismatch {
+            return Err(Error::SizeMismatch(SizeMismatch {
                 expected: size,
                 actual: bad.size(),
-            });
+            }));
         }
         let mut iter = planes_vec.into_iter();
         let planes = <P::Channels as Array<P::Channel>>::Map::from_fn(|_| {
@@ -1252,7 +1255,7 @@ mod tests {
         let result = planes.replace_plane(0, wrong_size);
         assert_eq!(
             result.unwrap_err(),
-            Error::SizeMismatch {
+            SizeMismatch {
                 expected: Size::new(4, 4),
                 actual: Size::new(3, 3),
             }
@@ -1435,7 +1438,7 @@ mod tests {
         let g = Image::fill(3, 4, Saturating(0u8)); // wrong size
         let b = Image::fill(4, 4, Saturating(0u8));
         let res = ImagePlanes::<Rgb8>::try_from_array([r, g, b]);
-        assert!(matches!(res, Err(crate::Error::SizeMismatch { .. })));
+        assert!(matches!(res, Err(..)));
     }
 
     #[test]

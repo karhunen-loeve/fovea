@@ -19,7 +19,7 @@ use core::f64::consts::{PI, TAU};
 use core::fmt;
 use core::num::NonZeroUsize;
 
-use crate::error::{Error, ParameterError, Requirement, Value};
+use crate::error::{ParameterError, Requirement, Value};
 
 mod sealed {
     pub trait Sealed {}
@@ -142,11 +142,15 @@ fn wrap(radians: f64, period: f64) -> f64 {
     }
 }
 
-fn finite(radians: f64) -> Result<f64, Error> {
+fn finite(radians: f64) -> Result<f64, ParameterError> {
     if radians.is_finite() {
         Ok(radians)
     } else {
-        Err(ParameterError::new("angle", Requirement::Finite, Value::F64(radians)).into())
+        Err(ParameterError::new(
+            "angle",
+            Requirement::Finite,
+            Value::F64(radians),
+        ))
     }
 }
 
@@ -210,8 +214,8 @@ impl Angle<Unwrapped> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `radians` is NaN or infinite.
-    pub fn from_radians(radians: f64) -> Result<Self, Error> {
+    /// [`ParameterError`](crate::error::ParameterError) if `radians` is NaN or infinite.
+    pub fn from_radians(radians: f64) -> Result<Self, ParameterError> {
         finite(radians).map(Self::from_finite_radians)
     }
 
@@ -219,7 +223,7 @@ impl Angle<Unwrapped> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `degrees` is NaN or infinite.
+    /// [`ParameterError`](crate::error::ParameterError) if `degrees` is NaN or infinite.
     ///
     /// # Example
     ///
@@ -230,7 +234,7 @@ impl Angle<Unwrapped> {
     /// assert!((Angle::from_degrees(-180.0)?.radians() + core::f64::consts::PI).abs() < 1e-15);
     /// # Ok::<(), fovea::Error>(())
     /// ```
-    pub fn from_degrees(degrees: f64) -> Result<Self, Error> {
+    pub fn from_degrees(degrees: f64) -> Result<Self, ParameterError> {
         finite(degrees).map(|d| Self::from_finite_radians(d.to_radians()))
     }
 
@@ -365,8 +369,8 @@ impl<const N: usize> Angle<Fold<N>> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `radians` is NaN or infinite.
-    pub fn wrap_radians(radians: f64) -> Result<Self, Error> {
+    /// [`ParameterError`](crate::error::ParameterError) if `radians` is NaN or infinite.
+    pub fn wrap_radians(radians: f64) -> Result<Self, ParameterError> {
         finite(radians).map(Self::from_finite_wrapped)
     }
 
@@ -375,8 +379,8 @@ impl<const N: usize> Angle<Fold<N>> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `degrees` is NaN or infinite.
-    pub fn wrap_degrees(degrees: f64) -> Result<Self, Error> {
+    /// [`ParameterError`](crate::error::ParameterError) if `degrees` is NaN or infinite.
+    pub fn wrap_degrees(degrees: f64) -> Result<Self, ParameterError> {
         finite(degrees).map(|d| Self::from_finite_wrapped(d.to_radians()))
     }
 
@@ -535,8 +539,8 @@ impl Angle<DynFold> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `radians` is NaN or infinite.
-    pub fn wrap_radians(radians: f64, folds: NonZeroUsize) -> Result<Self, Error> {
+    /// [`ParameterError`](crate::error::ParameterError) if `radians` is NaN or infinite.
+    pub fn wrap_radians(radians: f64, folds: NonZeroUsize) -> Result<Self, ParameterError> {
         let period = DynFold(folds);
         finite(radians).map(|r| Self {
             value: wrap(r, period.period_radians()),
@@ -556,10 +560,10 @@ impl Angle<DynFold> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if the two angles repeat a different
+    /// [`ParameterError`](crate::error::ParameterError) if the two angles repeat a different
     /// number of times per turn: they wrap at different seams, and their
     /// difference means nothing.
-    pub fn signed_difference(self, other: Self) -> Result<Angle, Error> {
+    pub fn signed_difference(self, other: Self) -> Result<Angle, ParameterError> {
         let folds = self.folds().get();
         if other.folds().get() == folds {
             let period = self.period.period_radians();
@@ -575,8 +579,7 @@ impl Angle<DynFold> {
                     max: folds,
                 },
                 Value::Usize(other.folds().get()),
-            )
-            .into())
+            ))
         }
     }
 
@@ -586,17 +589,18 @@ impl Angle<DynFold> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `N` is not such a multiple, since the
+    /// [`ParameterError`](crate::error::ParameterError) if `N` is not such a multiple, since the
     /// conversion would have to invent information.
-    pub fn try_to_fold<const N: usize>(self) -> Result<Angle<Fold<N>>, Error> {
+    pub fn try_to_fold<const N: usize>(self) -> Result<Angle<Fold<N>>, ParameterError> {
         let folds = self.folds().get();
         if N % folds == 0 {
             Ok(Angle::<Fold<N>>::from_finite_wrapped(self.value))
         } else {
-            Err(
-                ParameterError::new("folds", Requirement::MultipleOf(folds), Value::Usize(N))
-                    .into(),
-            )
+            Err(ParameterError::new(
+                "folds",
+                Requirement::MultipleOf(folds),
+                Value::Usize(N),
+            ))
         }
     }
 }
@@ -658,9 +662,7 @@ mod tests {
                 Angle::<DynFold>::wrap_radians(v, two).map(|_| ()),
             ];
             for e in results {
-                let Err(Error::InvalidParameter(p)) = e else {
-                    panic!("accepted {v}")
-                };
+                let Err(p) = e else { panic!("accepted {v}") };
                 assert_eq!(p.requirement(), Requirement::Finite);
                 assert_eq!(p.value(), Value::F64(v));
             }
@@ -837,13 +839,13 @@ mod tests {
 
         // Different fold counts wrap at different seams.
         let c = Angle::<DynFold>::wrap_radians(0.1, four).unwrap();
-        let Err(Error::InvalidParameter(p)) = a.signed_difference(c) else {
+        let Err(p) = a.signed_difference(c) else {
             panic!("mixed fold counts must be rejected")
         };
         assert_eq!(p.value(), Value::Usize(4));
         // Six folds read as twelve forget; read as four they would invent.
         assert!(a.try_to_fold::<12>().is_ok());
-        let Err(Error::InvalidParameter(p)) = a.try_to_fold::<4>() else {
+        let Err(p) = a.try_to_fold::<4>() else {
             panic!("a non-multiple must be rejected")
         };
         assert_eq!(p.requirement(), Requirement::MultipleOf(6));

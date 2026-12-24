@@ -4,7 +4,7 @@
 //! arc of them is entirely brighter, or entirely darker, than the centre.
 
 use crate::border::BorderPolicy;
-use crate::error::{Error, ParameterError, Requirement, Value};
+use crate::error::{ParameterError, Requirement, Value};
 use crate::features::Corner;
 use crate::geometry::{PixelSpace, Point};
 use crate::image::{Decimated, Image, ImageView, RasterImage, RasterImageMut};
@@ -197,24 +197,22 @@ impl SegmentTest {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] if `threshold` is not finite and
+    /// Returns [`ParameterError`](crate::error::ParameterError) if `threshold` is not finite and
     /// strictly positive, or if `arc_length` is outside `9..=16`.
-    pub fn try_new(threshold: f32, arc_length: usize) -> Result<Self, Error> {
+    pub fn try_new(threshold: f32, arc_length: usize) -> Result<Self, ParameterError> {
         if !(threshold.is_finite() && threshold > 0.0) {
             return Err(ParameterError::new(
                 "FAST threshold",
                 Requirement::FinitePositive,
                 Value::F32(threshold),
-            )
-            .into());
+            ));
         }
         if !(9..=16).contains(&arc_length) {
             return Err(ParameterError::new(
                 "FAST arc_length",
                 Requirement::InRange { min: 9, max: 16 },
                 Value::Usize(arc_length),
-            )
-            .into());
+            ));
         }
         Ok(Self {
             threshold,
@@ -1009,7 +1007,7 @@ mod tests {
     #[test]
     fn segment_test_rejects_a_threshold_that_admits_everything() {
         for threshold in [0.0, -0.1, f32::NAN, f32::INFINITY] {
-            let Err(Error::InvalidParameter(e)) = SegmentTest::try_new(threshold, 9) else {
+            let Err(e) = SegmentTest::try_new(threshold, 9) else {
                 panic!("threshold {threshold} must be rejected as a parameter");
             };
             assert_eq!(e.requirement(), Requirement::FinitePositive);
@@ -1020,7 +1018,7 @@ mod tests {
     #[test]
     fn segment_test_rejects_an_arc_that_admits_edges_or_nothing() {
         for n in [0, 1, 8, 17, 100] {
-            let Err(Error::InvalidParameter(e)) = SegmentTest::try_new(0.1, n) else {
+            let Err(e) = SegmentTest::try_new(0.1, n) else {
                 panic!("arc length {n} must be rejected as a parameter");
             };
             assert_eq!(e.requirement(), Requirement::InRange { min: 9, max: 16 });
@@ -1053,7 +1051,7 @@ mod tests {
     fn nms_radius_carries_the_at_least_one_invariant() {
         // The validation FastParams and CornerParams used to hand-write.
         assert!(NmsRadius::new(0).is_none());
-        let Err(Error::InvalidParameter(e)) = NmsRadius::try_new(0) else {
+        let Err(e) = NmsRadius::try_new(0) else {
             panic!("a zero radius must be rejected as a parameter");
         };
         assert_eq!(e.requirement(), Requirement::AtLeast(1));

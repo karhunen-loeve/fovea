@@ -90,7 +90,7 @@ pub trait ResizeMethod<I: ImageView, O: ImageViewMut<Space = I::Space>> {
     /// let mut out = Image::<MonoF32>::zero(4, 2);
     /// assert_eq!(
     ///     Bilinear.resize_into(&empty, &mut out),
-    ///     Err(Error::EmptySource { target: Size::new(4, 2) })
+    ///     Err(Error::EmptySource(fovea::error::EmptySource { target: Size::new(4, 2) }))
     /// );
     /// ```
     fn resize_into(&self, img: &I, out: &mut O) -> Result<(), Error>;
@@ -290,7 +290,9 @@ where
 fn source_not_empty(src: Size, dst: Size) -> Result<(), Error> {
     let empty = |size: Size| size.width == 0 || size.height == 0;
     if empty(src) && !empty(dst) {
-        return Err(Error::EmptySource { target: dst });
+        return Err(Error::EmptySource(crate::error::EmptySource {
+            target: dst,
+        }));
     }
     Ok(())
 }
@@ -364,15 +366,21 @@ mod tests {
         let target = crate::Size::new(4, 2);
         assert_eq!(
             resize::<_, MonoF32, _>(&empty, target, Bilinear),
-            Err(crate::Error::EmptySource { target })
+            Err(crate::Error::EmptySource(crate::error::EmptySource {
+                target
+            }))
         );
         let mut out = Image::<MonoF32>::zero(4, 2);
         assert_eq!(
             resize_into(&empty, &mut out, NearestNeighbor),
-            Err(crate::Error::EmptySource { target })
+            Err(crate::Error::EmptySource(crate::error::EmptySource {
+                target
+            }))
         );
         // The trait methods report it too, rather than panic.
-        let err = Err(crate::Error::EmptySource { target });
+        let err = Err(crate::Error::EmptySource(crate::error::EmptySource {
+            target,
+        }));
         assert_eq!(NearestNeighbor.resize_into(&empty, &mut out), err);
         assert_eq!(Bilinear.resize_into(&empty, &mut out), err);
         assert_eq!(Antialiased(Lanczos3).resize_into(&empty, &mut out), err);

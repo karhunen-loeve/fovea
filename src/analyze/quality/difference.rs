@@ -6,8 +6,8 @@
 //! [module docs](super) for why the two images must share a pixel type and for
 //! where [`PeakValue`] comes from.
 
-use crate::Error;
 use crate::analyze::statistics::StatisticsChannel;
+use crate::error::SizeMismatch;
 use crate::image::RasterImage;
 use crate::pixel::ChannelwiseMath;
 
@@ -334,7 +334,7 @@ impl SquaredError {
 ///
 /// # Errors — Tier 2
 ///
-/// Returns [`Error::SizeMismatch`] if the two images have different
+/// Returns [`SizeMismatch`](crate::error::SizeMismatch) if the two images have different
 /// dimensions, the same relation
 /// [`combine_images`](crate::transform::combine_images) reports.
 ///
@@ -357,7 +357,7 @@ impl SquaredError {
 /// assert!(error.peak_signal_to_noise_ratio(PeakValue::of_pixel::<Mono8>()).unwrap() > 50.0);
 /// # Ok::<(), fovea::Error>(())
 /// ```
-pub fn squared_error<A, B, P>(a: &A, b: &B) -> Result<SquaredError, Error>
+pub fn squared_error<A, B, P>(a: &A, b: &B) -> Result<SquaredError, SizeMismatch>
 where
     A: RasterImage<Pixel = P>,
     B: RasterImage<Pixel = P, Space = A::Space>,
@@ -365,7 +365,7 @@ where
     P::Channel: StatisticsChannel,
 {
     if a.size() != b.size() {
-        return Err(Error::SizeMismatch {
+        return Err(SizeMismatch {
             expected: a.size(),
             actual: b.size(),
         });
@@ -498,7 +498,7 @@ mod tests {
         let b: Image<Mono8> = Image::fill(4, 5, Mono8::new(0));
         assert_eq!(
             squared_error(&a, &b),
-            Err(Error::SizeMismatch {
+            Err(SizeMismatch {
                 expected: Size::new(4, 4),
                 actual: Size::new(4, 5),
             })

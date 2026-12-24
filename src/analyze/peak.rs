@@ -72,7 +72,7 @@
 //! assert!((at.y - 2.40).abs() < 1e-3, "{at:?}");
 //! ```
 
-use crate::error::Error;
+use crate::error::SizeMismatch;
 use crate::geometry::Point;
 use crate::image::RasterImage;
 use crate::pixel::{ChannelwiseMath, SingleChannel};
@@ -427,7 +427,7 @@ where
 ///
 /// # Errors
 ///
-/// Returns [`Error::SizeMismatch`] if `magnitude`, `gx` and `gy` do not all
+/// Returns [`SizeMismatch`](crate::error::SizeMismatch) if `magnitude`, `gx` and `gy` do not all
 /// share a size. Three separately produced images, so this is the same
 /// input-versus-input relation
 /// [`combine_images`](crate::transform::combine_images) reports.
@@ -465,7 +465,7 @@ pub fn interpolate_ridge_points<IM, IX, IY, P>(
     magnitude: &IM,
     gx: &IX,
     gy: &IY,
-) -> Result<Vec<Option<Point<IM::Space>>>, Error>
+) -> Result<Vec<Option<Point<IM::Space>>>, SizeMismatch>
 where
     IM: RasterImage<Pixel = P>,
     IX: RasterImage<Pixel = P, Space = IM::Space>,
@@ -474,13 +474,13 @@ where
     f64: From<P::Channel>,
 {
     if magnitude.size() != gx.size() {
-        return Err(Error::SizeMismatch {
+        return Err(SizeMismatch {
             expected: magnitude.size(),
             actual: gx.size(),
         });
     }
     if magnitude.size() != gy.size() {
-        return Err(Error::SizeMismatch {
+        return Err(SizeMismatch {
             expected: magnitude.size(),
             actual: gy.size(),
         });
@@ -963,11 +963,11 @@ mod tests {
         let sites = [Coordinate::new(2, 1)];
         assert!(matches!(
             interpolate_ridge_points(sites, &magnitude, &wrong, &right),
-            Err(Error::SizeMismatch { .. })
+            Err(..)
         ));
         assert!(matches!(
             interpolate_ridge_points(sites, &magnitude, &right, &wrong),
-            Err(Error::SizeMismatch { .. })
+            Err(..)
         ));
     }
 

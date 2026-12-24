@@ -4,13 +4,13 @@
 //! response map and the segment test's score map differ in what they measure
 //! and not at all in how their maxima are picked.
 
+use crate::Coordinate;
 use crate::analyze::peak::{Extremum, interpolate_peak};
 use crate::error::{ParameterError, Requirement, Value};
 use crate::features::Corner;
 use crate::geometry::{PixelSpace, Point};
 use crate::image::RasterImage;
 use crate::pixel::{ChannelwiseMath, SingleChannel};
-use crate::{Coordinate, Error};
 
 /// A pixel-window radius that is **at least 1**: the half-side of the
 /// square window a detection must be the maximum of, and therefore the
@@ -67,15 +67,14 @@ impl NmsRadius {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] if `radius == 0`.
-    pub fn try_new(radius: usize) -> Result<Self, Error> {
+    /// Returns [`ParameterError`](crate::error::ParameterError) if `radius == 0`.
+    pub fn try_new(radius: usize) -> Result<Self, ParameterError> {
         if radius == 0 {
             return Err(ParameterError::new(
                 "NMS radius",
                 Requirement::AtLeast(1),
                 Value::Usize(radius),
-            )
-            .into());
+            ));
         }
         Ok(Self(radius))
     }

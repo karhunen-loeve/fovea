@@ -93,6 +93,7 @@
 //! and gradient stages of the pipeline above, so it composes with the
 //! hand-built form rather than with `canny` alone.
 
+use crate::error::SizeMismatch;
 use core::ops::Add;
 
 use crate::border::Clamp;
@@ -103,7 +104,7 @@ use crate::transform::{
     MagnitudeChannel, gaussian_blur, gradient_magnitude, non_maximum_suppression_from_gradients,
     scharr_x, scharr_y,
 };
-use crate::{Coordinate, Error, Sigma};
+use crate::{Coordinate, Sigma};
 
 use crate::analyze::peak::interpolate_ridge_points;
 use crate::analyze::threshold::{HysteresisThresholds, hysteresis_threshold};
@@ -253,7 +254,7 @@ where
 ///
 /// # Errors
 ///
-/// Returns [`Error::SizeMismatch`] if `mask`, `magnitude`, `gx` and `gy` do
+/// Returns [`SizeMismatch`](crate::error::SizeMismatch) if `mask`, `magnitude`, `gx` and `gy` do
 /// not all share a size. Separately produced images, so this is a
 /// data-dependent relation rather than a caller precondition.
 ///
@@ -295,7 +296,7 @@ pub fn interpolate_edge_points<IB, IM, IX, IY, P>(
     magnitude: &IM,
     gx: &IX,
     gy: &IY,
-) -> Result<Vec<Point<IM::Space>>, Error>
+) -> Result<Vec<Point<IM::Space>>, SizeMismatch>
 where
     IB: RasterImage<Pixel = bool, Space = IM::Space>,
     IM: RasterImage<Pixel = P>,
@@ -305,7 +306,7 @@ where
     f64: From<P::Channel>,
 {
     if mask.size() != magnitude.size() {
-        return Err(Error::SizeMismatch {
+        return Err(SizeMismatch {
             expected: magnitude.size(),
             actual: mask.size(),
         });
@@ -486,7 +487,6 @@ mod tests {
     // ── interpolate_edge_points ──────────────────────────────────────────
 
     use crate::border::Clamp;
-    use crate::error::Error;
     use crate::transform::{gaussian_blur, gradient_magnitude, scharr_x, scharr_y};
     use crate::{Pixels, Point};
 
@@ -608,13 +608,13 @@ mod tests {
         let small: crate::image::BinaryImage = Image::fill(11, 6, true);
         assert!(matches!(
             interpolate_edge_points(&small, &magnitude, &gx, &gy),
-            Err(Error::SizeMismatch { .. })
+            Err(..)
         ));
 
         let wrong_gradient: Image<MonoF32> = Image::fill(11, 6, MonoF32::new(1.0));
         assert!(matches!(
             interpolate_edge_points(&mask, &magnitude, &wrong_gradient, &gy),
-            Err(Error::SizeMismatch { .. })
+            Err(..)
         ));
     }
 }

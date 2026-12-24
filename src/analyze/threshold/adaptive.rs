@@ -518,7 +518,7 @@ mod tests {
         let img = Image::<Mono8>::zero(5000, 5000);
         let err = adaptive_threshold::<_, Mono32>(&img, win(3), Bias::new(0)).unwrap_err();
         assert!(
-            matches!(err, Error::AccumulatorOverflow { .. }),
+            matches!(err, Error::AccumulatorOverflow(..)),
             "expected AccumulatorOverflow, got {err:?}"
         );
     }

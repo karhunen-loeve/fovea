@@ -15,11 +15,11 @@
 //! use fovea::transform::{CombinePixels, PixelAdd, AbsDiff, Blend, Magnitude};
 //! ```
 
+use crate::error::SizeMismatch;
 use std::ops::Add as StdAdd;
 use std::ops::Mul as StdMul;
 use std::ops::Sub as StdSub;
 
-use crate::error::Error;
 use crate::image::{Image, RasterImage, RasterImageMut};
 use crate::pixel::{
     ChannelwiseMath, ComplexF32, ComplexF64, HomogeneousPixel, LinearPixel, LinearSpace, MonoF32,
@@ -101,7 +101,7 @@ where
 /// Combine two images pixel-wise, writing results into a pre-allocated
 /// output image.
 ///
-/// Returns `Err(Error::SizeMismatch)` if the two input images have different
+/// Returns `Err(SizeMismatch)` if the two input images have different
 /// sizes (consistent with [`zip_pixels`](crate::image::zip_pixels)).
 ///
 /// # Panics
@@ -133,7 +133,7 @@ pub fn combine_images_into<IA, IB, O, M>(
     b: &IB,
     out: &mut O,
     method: M,
-) -> Result<(), Error>
+) -> Result<(), SizeMismatch>
 where
     IA: RasterImage,
     IB: RasterImage<Space = IA::Space>,
@@ -141,7 +141,7 @@ where
     M: CombinePixels<IA::Pixel, IB::Pixel>,
 {
     if a.size() != b.size() {
-        return Err(Error::SizeMismatch {
+        return Err(SizeMismatch {
             expected: a.size(),
             actual: b.size(),
         });
@@ -170,7 +170,7 @@ where
 /// Combine two images pixel-wise, returning a new [`Image`] with the
 /// results.
 ///
-/// Returns `Err(Error::SizeMismatch)` if the two input images have different
+/// Returns `Err(SizeMismatch)` if the two input images have different
 /// sizes (consistent with [`zip_pixels`](crate::image::zip_pixels)).
 ///
 /// This is a convenience wrapper around [`combine_images_into`].
@@ -198,7 +198,7 @@ pub fn combine_images<IA, IB, M>(
     a: &IA,
     b: &IB,
     method: M,
-) -> Result<Image<M::Output, IA::Space>, Error>
+) -> Result<Image<M::Output, IA::Space>, SizeMismatch>
 where
     IA: RasterImage,
     IB: RasterImage<Space = IA::Space>,
@@ -206,7 +206,7 @@ where
     M::Output: ZeroablePixel,
 {
     if a.size() != b.size() {
-        return Err(Error::SizeMismatch {
+        return Err(SizeMismatch {
             expected: a.size(),
             actual: b.size(),
         });
@@ -248,7 +248,7 @@ pub fn combine_images_fn_into<IA, IB, O, Out, F>(
     b: &IB,
     out: &mut O,
     f: F,
-) -> Result<(), Error>
+) -> Result<(), SizeMismatch>
 where
     IA: RasterImage,
     IB: RasterImage<Space = IA::Space>,
@@ -285,7 +285,7 @@ pub fn combine_images_fn<IA, IB, Out, F>(
     a: &IA,
     b: &IB,
     f: F,
-) -> Result<Image<Out, IA::Space>, Error>
+) -> Result<Image<Out, IA::Space>, SizeMismatch>
 where
     IA: RasterImage,
     IB: RasterImage<Space = IA::Space>,
@@ -929,7 +929,7 @@ impl CombinePixels<ComplexF64, ComplexF64> for ComplexMultiply {
 
 // ─── Convenience free functions ──────────────────────────────────────────────
 
-/// Add two images pixel-wise and return the result, or `Err(Error::SizeMismatch)` if sizes differ.
+/// Add two images pixel-wise and return the result, or `Err(SizeMismatch)` if sizes differ.
 ///
 /// This is a thin wrapper over [`combine_images`] with [`PixelAdd`].
 /// The arithmetic semantics are determined by the pixel type: saturating for
@@ -951,7 +951,7 @@ impl CombinePixels<ComplexF64, ComplexF64> for ComplexMultiply {
 /// let c = Image::fill(4, 4, Mono8::new(0));
 /// assert!(add(&a, &c).is_err());
 /// ```
-pub fn add<IA, IB>(a: &IA, b: &IB) -> Result<Image<IA::Pixel, IA::Space>, Error>
+pub fn add<IA, IB>(a: &IA, b: &IB) -> Result<Image<IA::Pixel, IA::Space>, SizeMismatch>
 where
     IA: RasterImage,
     IB: RasterImage<Pixel = IA::Pixel, Space = IA::Space>,
@@ -960,7 +960,7 @@ where
     combine_images(a, b, PixelAdd)
 }
 
-/// Subtract two images pixel-wise and return the result, or `Err(Error::SizeMismatch)` if sizes differ.
+/// Subtract two images pixel-wise and return the result, or `Err(SizeMismatch)` if sizes differ.
 ///
 /// This is a thin wrapper over [`combine_images`] with [`PixelSubtract`].
 /// The arithmetic semantics are determined by the pixel type: saturating for
@@ -983,7 +983,7 @@ where
 /// let saturated = subtract(&b, &c).unwrap();
 /// assert_eq!(saturated.pixel_at(0, 0), Mono8::new(0));
 /// ```
-pub fn subtract<IA, IB>(a: &IA, b: &IB) -> Result<Image<IA::Pixel, IA::Space>, Error>
+pub fn subtract<IA, IB>(a: &IA, b: &IB) -> Result<Image<IA::Pixel, IA::Space>, SizeMismatch>
 where
     IA: RasterImage,
     IB: RasterImage<Pixel = IA::Pixel, Space = IA::Space>,
@@ -992,7 +992,7 @@ where
     combine_images(a, b, PixelSubtract)
 }
 
-/// Compute the absolute difference of two images pixel-wise, or `Err(Error::SizeMismatch)` if sizes differ.
+/// Compute the absolute difference of two images pixel-wise, or `Err(SizeMismatch)` if sizes differ.
 ///
 /// This is a thin wrapper over [`combine_images`] with [`AbsDiff`].
 /// For each channel: `|a - b|`. Always non-negative; the result type is the
@@ -1015,7 +1015,7 @@ where
 /// let swapped = abs_diff(&b, &a).unwrap();
 /// assert_eq!(result.pixel_at(0, 0), swapped.pixel_at(0, 0));
 /// ```
-pub fn abs_diff<IA, IB>(a: &IA, b: &IB) -> Result<Image<IA::Pixel, IA::Space>, Error>
+pub fn abs_diff<IA, IB>(a: &IA, b: &IB) -> Result<Image<IA::Pixel, IA::Space>, SizeMismatch>
 where
     IA: RasterImage,
     IB: RasterImage<Pixel = IA::Pixel, Space = IA::Space>,
@@ -1026,7 +1026,7 @@ where
     combine_images(a, b, AbsDiff)
 }
 
-/// Compute the channel-wise minimum of two images, or `Err(Error::SizeMismatch)` if sizes differ.
+/// Compute the channel-wise minimum of two images, or `Err(SizeMismatch)` if sizes differ.
 ///
 /// This is a thin wrapper over [`combine_images`] with [`Min`].
 /// Only defined for pixel types with ordered integer channels.
@@ -1044,7 +1044,7 @@ where
 /// let result = image_min(&a, &b).unwrap();
 /// assert_eq!(result.pixel_at(0, 0), Mono8::new(100));
 /// ```
-pub fn image_min<IA, IB>(a: &IA, b: &IB) -> Result<Image<IA::Pixel, IA::Space>, Error>
+pub fn image_min<IA, IB>(a: &IA, b: &IB) -> Result<Image<IA::Pixel, IA::Space>, SizeMismatch>
 where
     IA: RasterImage,
     IB: RasterImage<Pixel = IA::Pixel, Space = IA::Space>,
@@ -1054,7 +1054,7 @@ where
     combine_images(a, b, Min)
 }
 
-/// Compute the channel-wise maximum of two images, or `Err(Error::SizeMismatch)` if sizes differ.
+/// Compute the channel-wise maximum of two images, or `Err(SizeMismatch)` if sizes differ.
 ///
 /// This is a thin wrapper over [`combine_images`] with [`Max`].
 /// Only defined for pixel types with ordered integer channels.
@@ -1072,7 +1072,7 @@ where
 /// let result = image_max(&a, &b).unwrap();
 /// assert_eq!(result.pixel_at(0, 0), Mono8::new(200));
 /// ```
-pub fn image_max<IA, IB>(a: &IA, b: &IB) -> Result<Image<IA::Pixel, IA::Space>, Error>
+pub fn image_max<IA, IB>(a: &IA, b: &IB) -> Result<Image<IA::Pixel, IA::Space>, SizeMismatch>
 where
     IA: RasterImage,
     IB: RasterImage<Pixel = IA::Pixel, Space = IA::Space>,

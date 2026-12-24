@@ -4,10 +4,11 @@
 //! The user-facing overview of both detector families lives on the parent
 //! module, which is where these items are re-exported from.
 
+use crate::error::SizeMismatch;
 use core::ops::{Add, Mul};
 
 use crate::border::Clamp;
-use crate::error::{Error, ParameterError, Requirement, Value};
+use crate::error::{ParameterError, Requirement, Value};
 use crate::features::Corner;
 use crate::geometry::{PixelSpace, Pixels};
 use crate::image::{Decimated, Image, ImageView, RasterImage, RasterImageMut};
@@ -206,12 +207,12 @@ impl Harris {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] unless `0.0 < k < 0.25`.
-    pub fn try_new(k: f32) -> Result<Self, Error> {
+    /// Returns [`ParameterError`](crate::error::ParameterError) unless `0.0 < k < 0.25`.
+    pub fn try_new(k: f32) -> Result<Self, ParameterError> {
         if k.is_finite() && k > 0.0 && k < 0.25 {
             Ok(Self(k))
         } else {
-            Err(ParameterError::new("Harris k", HARRIS_K, Value::F32(k)).into())
+            Err(ParameterError::new("Harris k", HARRIS_K, Value::F32(k)))
         }
     }
 
@@ -425,7 +426,7 @@ where
     ///
     /// # Errors — Tier 2
     ///
-    /// Returns [`Error::SizeMismatch`] if `gx` and `gy` differ in
+    /// Returns [`SizeMismatch`](crate::error::SizeMismatch) if `gx` and `gy` differ in
     /// dimensions: two separately obtained runtime images, exactly the
     /// relation [`combine_images`] reports.
     ///
@@ -436,7 +437,7 @@ where
     /// [`gaussian_blur`](crate::transform::gaussian_blur)), testable up front
     /// with
     /// [`gaussian_kernel_size`](crate::image::gaussian_kernel_size).
-    pub fn from_gradients<IX, IY>(gx: &IX, gy: &IY, window: Sigma) -> Result<Self, Error>
+    pub fn from_gradients<IX, IY>(gx: &IX, gy: &IY, window: Sigma) -> Result<Self, SizeMismatch>
     where
         IX: RasterImage<Pixel = P, Space = S>,
         IY: RasterImage<Pixel = P, Space = S>,
@@ -475,16 +476,16 @@ impl<P: Copy, S: PixelSpace> StructureTensor<P, S> {
     ///
     /// # Errors — Tier 2
     ///
-    /// Returns [`Error::SizeMismatch`] unless all three images have the same
+    /// Returns [`SizeMismatch`](crate::error::SizeMismatch) unless all three images have the same
     /// dimensions.
     pub fn from_smoothed(
         sxx: Image<P, S>,
         sxy: Image<P, S>,
         syy: Image<P, S>,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, SizeMismatch> {
         for other in [sxy.size(), syy.size()] {
             if other != sxx.size() {
-                return Err(Error::SizeMismatch {
+                return Err(SizeMismatch {
                     expected: sxx.size(),
                     actual: other,
                 });
@@ -646,16 +647,19 @@ impl CornerParams {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] if `threshold` is NaN or
+    /// Returns [`ParameterError`](crate::error::ParameterError) if `threshold` is NaN or
     /// infinite.
-    pub fn try_new(window: Sigma, threshold: f32, nms_radius: NmsRadius) -> Result<Self, Error> {
+    pub fn try_new(
+        window: Sigma,
+        threshold: f32,
+        nms_radius: NmsRadius,
+    ) -> Result<Self, ParameterError> {
         if !threshold.is_finite() {
             return Err(ParameterError::new(
                 "corner response threshold",
                 Requirement::Finite,
                 Value::F32(threshold),
-            )
-            .into());
+            ));
         }
         Ok(Self {
             window,
@@ -1034,7 +1038,7 @@ mod tests {
         // make det − k·tr² non-positive for every tensor, so nothing can
         // ever be detected. Both are silent failures, hence errors.
         for k in [0.0, -0.04, 0.25, 0.5, f32::NAN, f32::INFINITY] {
-            let Err(Error::InvalidParameter(e)) = Harris::try_new(k) else {
+            let Err(e) = Harris::try_new(k) else {
                 panic!("Harris k {k} must be rejected as a parameter");
             };
             assert_eq!(e.requirement(), HARRIS_K);
@@ -1158,8 +1162,7 @@ mod tests {
     #[test]
     fn corner_params_try_new_rejects_a_non_finite_threshold() {
         for threshold in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            let Err(Error::InvalidParameter(e)) =
-                CornerParams::try_new(sigma!(1.0), threshold, NmsRadius::new(2).unwrap())
+            let Err(e) = CornerParams::try_new(sigma!(1.0), threshold, NmsRadius::new(2).unwrap())
             else {
                 panic!("threshold {threshold} must be rejected as a parameter");
             };
@@ -1224,7 +1227,7 @@ mod tests {
         let err = StructureTensor::from_gradients(&gx, &gy, sigma!(1.0)).unwrap_err();
         assert_eq!(
             err,
-            Error::SizeMismatch {
+            SizeMismatch {
                 expected: Size::new(8, 8),
                 actual: Size::new(8, 4),
             }
@@ -1256,7 +1259,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             err,
-            Error::SizeMismatch {
+            SizeMismatch {
                 expected: Size::new(4, 4),
                 actual: Size::new(4, 3),
             }

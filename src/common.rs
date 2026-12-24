@@ -1,4 +1,4 @@
-use crate::error::{Error, ParameterError, Requirement, Value};
+use crate::error::{ParameterError, Requirement, Value};
 
 /// The `Size` struct represents the dimensions of an image.
 ///
@@ -580,13 +580,17 @@ impl Sigma {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] if `value` is zero, negative,
+    /// Returns [`ParameterError`](crate::error::ParameterError) if `value` is zero, negative,
     /// NaN, or infinite.
-    pub fn try_new(value: f32) -> Result<Self, Error> {
+    pub fn try_new(value: f32) -> Result<Self, ParameterError> {
         if value.is_finite() && value > 0.0 {
             Ok(Self(value))
         } else {
-            Err(ParameterError::new("sigma", Requirement::FinitePositive, Value::F32(value)).into())
+            Err(ParameterError::new(
+                "sigma",
+                Requirement::FinitePositive,
+                Value::F32(value),
+            ))
         }
     }
 
@@ -685,9 +689,9 @@ impl PixelDistance {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] if `value` is zero, negative,
+    /// Returns [`ParameterError`](crate::error::ParameterError) if `value` is zero, negative,
     /// NaN, or infinite.
-    pub fn try_new(value: f64) -> Result<Self, Error> {
+    pub fn try_new(value: f64) -> Result<Self, ParameterError> {
         if value.is_finite() && value > 0.0 {
             Ok(Self(value))
         } else {
@@ -695,8 +699,7 @@ impl PixelDistance {
                 "pixel distance",
                 Requirement::FinitePositive,
                 Value::F64(value),
-            )
-            .into())
+            ))
         }
     }
 
@@ -786,9 +789,9 @@ impl Tolerance {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] if `value` is NaN, infinite,
+    /// Returns [`ParameterError`](crate::error::ParameterError) if `value` is NaN, infinite,
     /// or negative.
-    pub fn try_new(value: f64) -> Result<Self, Error> {
+    pub fn try_new(value: f64) -> Result<Self, ParameterError> {
         if value.is_finite() && value >= 0.0 {
             Ok(Self(value))
         } else {
@@ -796,8 +799,7 @@ impl Tolerance {
                 "tolerance",
                 Requirement::FiniteNonNegative,
                 Value::F64(value),
-            )
-            .into())
+            ))
         }
     }
 
@@ -918,12 +920,16 @@ impl OddWindowSide {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] if `side` is zero or even.
-    pub fn try_new(side: usize) -> Result<Self, Error> {
+    /// Returns [`ParameterError`](crate::error::ParameterError) if `side` is zero or even.
+    pub fn try_new(side: usize) -> Result<Self, ParameterError> {
         if side != 0 && side % 2 == 1 {
             Ok(Self(side))
         } else {
-            Err(ParameterError::new("window side", Requirement::Odd, Value::Usize(side)).into())
+            Err(ParameterError::new(
+                "window side",
+                Requirement::Odd,
+                Value::Usize(side),
+            ))
         }
     }
 
@@ -1023,7 +1029,7 @@ mod tests {
         // Zero, negative, NaN, infinite: each can flow out of a
         // computation over data, so each is an error value.
         for value in [0.0, -1.0, f32::NAN, f32::INFINITY] {
-            let Err(Error::InvalidParameter(e)) = Sigma::try_new(value) else {
+            let Err(e) = Sigma::try_new(value) else {
                 panic!("sigma {value} must be rejected as a parameter");
             };
             assert_eq!(e.requirement(), Requirement::FinitePositive);
@@ -1053,7 +1059,7 @@ mod tests {
     #[test]
     fn pixel_distance_try_new_rejects_invalid_values() {
         for value in [0.0, -2.0, f64::NAN, f64::INFINITY] {
-            let Err(Error::InvalidParameter(e)) = PixelDistance::try_new(value) else {
+            let Err(e) = PixelDistance::try_new(value) else {
                 panic!("pixel distance {value} must be rejected as a parameter");
             };
             assert_eq!(e.requirement(), Requirement::FinitePositive);
@@ -1085,7 +1091,7 @@ mod tests {
         // pixel pitch, say) and land on an even number or zero, so each is
         // an error value rather than a crash.
         for side in [0, 2, 4, 100] {
-            let Err(Error::InvalidParameter(e)) = OddWindowSide::try_new(side) else {
+            let Err(e) = OddWindowSide::try_new(side) else {
                 panic!("window side {side} must be rejected as a parameter");
             };
             assert_eq!(e.requirement(), Requirement::Odd);

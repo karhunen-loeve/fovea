@@ -25,8 +25,8 @@ use core::fmt;
 ///
 /// fn describe(err: &Error) -> &'static str {
 ///     match err {
-///         Error::SizeMismatch { .. } => "the images differ in size",
-///         Error::EmptySource { .. } => "the source has no pixels",
+///         Error::SizeMismatch(..) => "the images differ in size",
+///         Error::EmptySource(..) => "the source has no pixels",
 ///         _ => "another failure",
 ///     }
 /// }
@@ -39,7 +39,7 @@ use core::fmt;
 /// use fovea::Error;
 /// use fovea::Size;
 ///
-/// let err = Error::LengthMismatch { expected: 100, actual: 50 };
+/// let err = Error::LengthMismatch(fovea::error::LengthMismatch { expected: 100, actual: 50 });
 /// assert_eq!(
 ///     err.to_string(),
 ///     "length mismatch: expected 100 elements, got 50"
@@ -50,44 +50,20 @@ use core::fmt;
 pub enum Error {
     /// Two images that must have identical dimensions do not.
     ///
-    /// Returned by [`combine_images`](crate::transform::combine_images),
-    /// [`zip_pixels`](crate::image::zip_pixels), and similar functions
-    /// that operate on image pairs.
-    SizeMismatch {
-        /// The dimensions of the first / reference image.
-        expected: Size,
-        /// The dimensions of the second image that does not match.
-        actual: Size,
-    },
+    /// The payload is a [`SizeMismatch`].
+    SizeMismatch(SizeMismatch),
 
     /// A data buffer's element count does not match the required
     /// dimensions.
     ///
-    /// Returned by [`Image::from_vec`](crate::image::sequential::Image::from_vec),
-    /// [`ImageRef::new`](crate::image::sequential::ImageRef::new), and similar
-    /// constructors where `data.len() != width * height`, and by
-    /// [`ImageRef::from_strided`](crate::image::sequential::ImageRef::from_strided)
-    /// and its mutable twin where `data` is shorter than the view needs.
-    LengthMismatch {
-        /// The number of elements required (`width * height`, or
-        /// `width * height * pixel_size` for byte constructors). For a
-        /// strided view, the least length it needs,
-        /// `(height - 1) * row_stride + width`.
-        expected: usize,
-        /// The number of elements actually provided.
-        actual: usize,
-    },
+    /// The payload is a [`LengthMismatch`].
+    LengthMismatch(LengthMismatch),
 
     /// The number of image planes does not match the pixel type's
     /// channel count.
     ///
-    /// Returned by [`ImagePlanes::try_from_planes`](crate::image::ImagePlanes::try_from_planes).
-    ChannelCountMismatch {
-        /// The channel count required by the pixel type.
-        expected: usize,
-        /// The number of planes actually provided.
-        actual: usize,
-    },
+    /// The payload is a [`ChannelCountMismatch`].
+    ChannelCountMismatch(ChannelCountMismatch),
 
     /// The requested `pyr_up` target is not a size whose `pyr_down`
     /// result is the source image's size.
@@ -152,8 +128,10 @@ pub enum Error {
 
     /// A value violates a parameter's invariant.
     ///
-    /// Returned by the `try_new` constructors of the invariant-carrying
-    /// parameter types — [`Sigma`](crate::Sigma),
+    /// The `try_new` constructors of the invariant-carrying parameter
+    /// types return a [`ParameterError`] directly, since nothing else can
+    /// go wrong in them, and `?` turns it into this variant:
+    /// [`Sigma`](crate::Sigma),
     /// [`PixelDistance`](crate::PixelDistance),
     /// [`Tolerance`](crate::Tolerance),
     /// [`OddWindowSide`](crate::OddWindowSide),
@@ -163,10 +141,12 @@ pub enum Error {
     /// [`SegmentTest`](crate::features::detect::SegmentTest),
     /// [`NmsRadius`](crate::features::detect::NmsRadius),
     /// [`PeakValue`](crate::analyze::quality::PeakValue),
-    /// [`BayerGains`](crate::transform::BayerGains) and their kin — by
-    /// validating functions whose parameter is a plain value, and by a
+    /// [`BayerGains`](crate::transform::BayerGains) and their kin. The
+    /// same holds for a
     /// [`BinningStrategy`](crate::analyze::histogram::BinningStrategy)
-    /// whose own configuration is invalid.
+    /// whose own configuration is invalid. Functions that can fail in
+    /// other ways as well report a rejected parameter through this
+    /// variant.
     ///
     /// The [`ParameterError`] says which parameter was rejected, which
     /// [`Requirement`] it broke and which [`Value`] was received, so a caller
@@ -176,11 +156,17 @@ pub enum Error {
     /// use fovea::{Error, Sigma};
     /// use fovea::error::{Requirement, Value};
     ///
-    /// let Err(Error::InvalidParameter(e)) = Sigma::try_new(-1.0) else {
+    /// let Err(e) = Sigma::try_new(-1.0) else {
     ///     unreachable!("a negative sigma is rejected");
     /// };
     /// assert_eq!(e.requirement(), Requirement::FinitePositive);
     /// assert_eq!(e.value(), Value::F32(-1.0));
+    ///
+    /// // In a function that returns `Error`, `?` does the conversion.
+    /// fn blur_width(sigma: f32) -> Result<Sigma, Error> {
+    ///     Ok(Sigma::try_new(sigma)?)
+    /// }
+    /// assert!(matches!(blur_width(0.0), Err(Error::InvalidParameter(_))));
     /// ```
     ///
     /// This is the *computed-value* path, for parameters derived from data
@@ -267,32 +253,13 @@ pub enum Error {
 
     /// An iterative inverse did not reach its tolerance.
     ///
-    /// Returned by
-    /// [`BrownConrady::undistort_point`](crate::geometry::BrownConrady::undistort_point)
-    /// when no ideal point distorts onto the measured one within the
-    /// tolerance, which in practice means the point lies outside the field
-    /// the lens model was calibrated over, where the model folds back on
-    /// itself.
-    DidNotConverge {
-        /// The number of steps taken before giving up.
-        steps: usize,
-    },
+    /// The payload is a [`DidNotConverge`].
+    DidNotConverge(DidNotConverge),
 
     /// An image without pixels was asked to fill a result that has some.
     ///
-    /// Returned by [`pad`](crate::transform::pad),
-    /// [`resize`](crate::transform::resize),
-    /// [`resize_into`](crate::transform::resize_into),
-    /// [`remap`](crate::transform::remap) and
-    /// [`DestToSourceTable::remap`](crate::transform::DestToSourceTable::remap)
-    /// when the source is empty, its border policy copies from the image
-    /// (`Clamp`, `Mirror`, `Wrap`) or there is none, and the result is not
-    /// empty. Under [`Constant`](crate::border::Constant), which needs no
-    /// pixel, `pad` and `remap` fill the result with its value instead.
-    EmptySource {
-        /// The size of the result that could not be filled.
-        target: Size,
-    },
+    /// The payload is a [`EmptySource`].
+    EmptySource(EmptySource),
 
     /// A DFT method does not transform images of this size.
     ///
@@ -324,51 +291,203 @@ pub enum Error {
     /// The chosen accumulator type cannot hold the worst-case sum for an
     /// image of this size.
     ///
-    /// Returned by
-    /// [`integral_image`](crate::analyze::integral::integral_image),
-    /// [`integral_image_into`](crate::analyze::integral::integral_image_into),
-    /// [`integral_squared_image`](crate::analyze::integral::integral_squared_image),
-    /// and
-    /// [`integral_squared_image_into`](crate::analyze::integral::integral_squared_image_into)
-    /// when the O(1) pre-flight overflow check fails.
-    ///
-    /// `required_capacity` is the theoretical worst-case sum given the
-    /// source image dimensions and pixel type. `accumulator_capacity` is
-    /// the maximum value the accumulator pixel can hold (per channel,
-    /// for multi-channel accumulators). Both are expressed as `u128`
-    /// for a uniform representation across integer and floating-point
-    /// accumulators (for floats, the capacity is the exact-integer range
-    /// of the underlying float type, e.g. `2^53` for `f64`).
-    AccumulatorOverflow {
-        /// Worst-case sum the chosen accumulator would have to hold,
-        /// expressed as `u128`. Set to `u128::MAX` if the worst-case
-        /// computation itself overflowed `u128`.
-        required_capacity: u128,
-        /// Maximum value the accumulator type can hold, as `u128`.
-        accumulator_capacity: u128,
-    },
+    /// The payload is a [`AccumulatorOverflow`].
+    AccumulatorOverflow(AccumulatorOverflow),
 
     /// The binary image contains more connected components than the
     /// chosen [`LabelPixel`](crate::pixel::LabelPixel) type can encode.
     ///
-    /// Returned by
-    /// [`connected_components`](crate::analyze::components::connected_components)
-    /// and
-    /// [`connected_components_into`](crate::analyze::components::connected_components_into)
-    /// when pass 1 would allocate the `(label_capacity + 1)`-th
-    /// provisional label. This is a Tier 2 / data-dependent error:
-    /// a pre-flight check is impossible without running the labeling pass.
-    ///
-    /// `label_capacity` is `L::MAX_LABEL` for the chosen label type — the
-    /// largest distinct foreground label it can represent. Callers can
-    /// retry with a wider label type (e.g. `Label32` if a hypothetical
-    /// narrower `Label16` overflowed).
-    LabelOverflow {
-        /// `MAX_LABEL` of the chosen label pixel type — the maximum
-        /// foreground label the type can represent.
-        label_capacity: u32,
-    },
+    /// The payload is a [`LabelOverflow`].
+    LabelOverflow(LabelOverflow),
 }
+
+/// Two images that must have identical dimensions do not.
+///
+/// Returned by [`combine_images`](crate::transform::combine_images),
+/// [`zip_pixels`](crate::image::zip_pixels), and similar functions
+/// that operate on image pairs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SizeMismatch {
+    /// The dimensions of the first / reference image.
+    pub expected: Size,
+    /// The dimensions of the second image that does not match.
+    pub actual: Size,
+}
+
+impl From<SizeMismatch> for Error {
+    #[inline]
+    fn from(e: SizeMismatch) -> Self {
+        Error::SizeMismatch(e)
+    }
+}
+
+impl std::error::Error for SizeMismatch {}
+
+/// A data buffer's element count does not match the required
+/// dimensions.
+///
+/// Returned by [`Image::from_vec`](crate::image::sequential::Image::from_vec),
+/// [`ImageRef::new`](crate::image::sequential::ImageRef::new), and similar
+/// constructors where `data.len() != width * height`, and by
+/// [`ImageRef::from_strided`](crate::image::sequential::ImageRef::from_strided)
+/// and its mutable twin where `data` is shorter than the view needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LengthMismatch {
+    /// The number of elements required (`width * height`, or
+    /// `width * height * pixel_size` for byte constructors). For a
+    /// strided view, the least length it needs,
+    /// `(height - 1) * row_stride + width`.
+    pub expected: usize,
+    /// The number of elements actually provided.
+    pub actual: usize,
+}
+
+impl From<LengthMismatch> for Error {
+    #[inline]
+    fn from(e: LengthMismatch) -> Self {
+        Error::LengthMismatch(e)
+    }
+}
+
+impl std::error::Error for LengthMismatch {}
+
+/// The number of image planes does not match the pixel type's
+/// channel count.
+///
+/// Returned by [`ImagePlanes::try_from_planes`](crate::image::ImagePlanes::try_from_planes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChannelCountMismatch {
+    /// The channel count required by the pixel type.
+    pub expected: usize,
+    /// The number of planes actually provided.
+    pub actual: usize,
+}
+
+impl From<ChannelCountMismatch> for Error {
+    #[inline]
+    fn from(e: ChannelCountMismatch) -> Self {
+        Error::ChannelCountMismatch(e)
+    }
+}
+
+impl std::error::Error for ChannelCountMismatch {}
+
+/// An iterative inverse did not reach its tolerance.
+///
+/// Returned by
+/// [`BrownConrady::undistort_point`](crate::geometry::BrownConrady::undistort_point)
+/// when no ideal point distorts onto the measured one within the
+/// tolerance, which in practice means the point lies outside the field
+/// the lens model was calibrated over, where the model folds back on
+/// itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DidNotConverge {
+    /// The number of steps taken before giving up.
+    pub steps: usize,
+}
+
+impl From<DidNotConverge> for Error {
+    #[inline]
+    fn from(e: DidNotConverge) -> Self {
+        Error::DidNotConverge(e)
+    }
+}
+
+impl std::error::Error for DidNotConverge {}
+
+/// An image without pixels was asked to fill a result that has some.
+///
+/// Returned by [`pad`](crate::transform::pad),
+/// [`resize`](crate::transform::resize),
+/// [`resize_into`](crate::transform::resize_into),
+/// [`remap`](crate::transform::remap) and
+/// [`DestToSourceTable::remap`](crate::transform::DestToSourceTable::remap)
+/// when the source is empty, its border policy copies from the image
+/// (`Clamp`, `Mirror`, `Wrap`) or there is none, and the result is not
+/// empty. Under [`Constant`](crate::border::Constant), which needs no
+/// pixel, `pad` and `remap` fill the result with its value instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmptySource {
+    /// The size of the result that could not be filled.
+    pub target: Size,
+}
+
+impl From<EmptySource> for Error {
+    #[inline]
+    fn from(e: EmptySource) -> Self {
+        Error::EmptySource(e)
+    }
+}
+
+impl std::error::Error for EmptySource {}
+
+/// The chosen accumulator type cannot hold the worst-case sum for an
+/// image of this size.
+///
+/// Returned by
+/// [`integral_image`](crate::analyze::integral::integral_image),
+/// [`integral_image_into`](crate::analyze::integral::integral_image_into),
+/// [`integral_squared_image`](crate::analyze::integral::integral_squared_image),
+/// and
+/// [`integral_squared_image_into`](crate::analyze::integral::integral_squared_image_into)
+/// when the O(1) pre-flight overflow check fails.
+///
+/// `required_capacity` is the theoretical worst-case sum given the
+/// source image dimensions and pixel type. `accumulator_capacity` is
+/// the maximum value the accumulator pixel can hold (per channel,
+/// for multi-channel accumulators). Both are expressed as `u128`
+/// for a uniform representation across integer and floating-point
+/// accumulators (for floats, the capacity is the exact-integer range
+/// of the underlying float type, e.g. `2^53` for `f64`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccumulatorOverflow {
+    /// Worst-case sum the chosen accumulator would have to hold,
+    /// expressed as `u128`. Set to `u128::MAX` if the worst-case
+    /// computation itself overflowed `u128`.
+    pub required_capacity: u128,
+    /// Maximum value the accumulator type can hold, as `u128`.
+    pub accumulator_capacity: u128,
+}
+
+impl From<AccumulatorOverflow> for Error {
+    #[inline]
+    fn from(e: AccumulatorOverflow) -> Self {
+        Error::AccumulatorOverflow(e)
+    }
+}
+
+impl std::error::Error for AccumulatorOverflow {}
+
+/// The binary image contains more connected components than the
+/// chosen [`LabelPixel`](crate::pixel::LabelPixel) type can encode.
+///
+/// Returned by
+/// [`connected_components`](crate::analyze::components::connected_components)
+/// and
+/// [`connected_components_into`](crate::analyze::components::connected_components_into)
+/// when pass 1 would allocate the `(label_capacity + 1)`-th
+/// provisional label. This is a Tier 2 / data-dependent error:
+/// a pre-flight check is impossible without running the labeling pass.
+///
+/// `label_capacity` is `L::MAX_LABEL` for the chosen label type — the
+/// largest distinct foreground label it can represent. Callers can
+/// retry with a wider label type (e.g. `Label32` if a hypothetical
+/// narrower `Label16` overflowed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LabelOverflow {
+    /// `MAX_LABEL` of the chosen label pixel type — the maximum
+    /// foreground label the type can represent.
+    pub label_capacity: u32,
+}
+
+impl From<LabelOverflow> for Error {
+    #[inline]
+    fn from(e: LabelOverflow) -> Self {
+        Error::LabelOverflow(e)
+    }
+}
+
+impl std::error::Error for LabelOverflow {}
 
 /// Which parameter was rejected, which rule it broke, and what was
 /// received.
@@ -458,6 +577,8 @@ impl From<ParameterError> for Error {
         Error::InvalidParameter(e)
     }
 }
+
+impl std::error::Error for ParameterError {}
 
 impl fmt::Display for ParameterError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -662,27 +783,9 @@ impl std::error::Error for Error {}
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::SizeMismatch { expected, actual } => {
-                write!(
-                    f,
-                    "size mismatch: expected {}x{}, got {}x{}",
-                    expected.width, expected.height, actual.width, actual.height
-                )
-            }
-            Error::LengthMismatch { expected, actual } => {
-                write!(
-                    f,
-                    "length mismatch: expected {} elements, got {}",
-                    expected, actual
-                )
-            }
-            Error::ChannelCountMismatch { expected, actual } => {
-                write!(
-                    f,
-                    "channel count mismatch: expected {} channels, got {}",
-                    expected, actual
-                )
-            }
+            Error::SizeMismatch(e) => e.fmt(f),
+            Error::LengthMismatch(e) => e.fmt(f),
+            Error::ChannelCountMismatch(e) => e.fmt(f),
             Error::InvalidPyrUpTarget { source, target } => {
                 write!(
                     f,
@@ -771,19 +874,8 @@ impl fmt::Display for Error {
                     "degenerate points: they determine no unique element of this kind"
                 )
             }
-            Error::DidNotConverge { steps } => {
-                write!(
-                    f,
-                    "did not converge: no solution within the tolerance after {steps} steps"
-                )
-            }
-            Error::EmptySource { target } => {
-                write!(
-                    f,
-                    "empty source: the image has no pixel to fill the {}x{} result from",
-                    target.width, target.height
-                )
-            }
+            Error::DidNotConverge(e) => e.fmt(f),
+            Error::EmptySource(e) => e.fmt(f),
             Error::UnsupportedDftSize { method, size } => {
                 write!(
                     f,
@@ -798,26 +890,90 @@ impl fmt::Display for Error {
                     target.width, target.height, source.width, source.height
                 )
             }
-            Error::AccumulatorOverflow {
-                required_capacity,
-                accumulator_capacity,
-            } => {
-                write!(
-                    f,
-                    "accumulator overflow: image requires capacity for {}, \
-                     but accumulator can hold at most {}",
-                    required_capacity, accumulator_capacity
-                )
-            }
-            Error::LabelOverflow { label_capacity } => {
-                write!(
-                    f,
-                    "label overflow: image contains more components than the \
-                     chosen label type can represent (capacity = {})",
-                    label_capacity
-                )
-            }
+            Error::AccumulatorOverflow(e) => e.fmt(f),
+            Error::LabelOverflow(e) => e.fmt(f),
         }
+    }
+}
+
+impl fmt::Display for SizeMismatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let SizeMismatch { expected, actual } = self;
+        write!(
+            f,
+            "size mismatch: expected {}x{}, got {}x{}",
+            expected.width, expected.height, actual.width, actual.height
+        )
+    }
+}
+
+impl fmt::Display for LengthMismatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let LengthMismatch { expected, actual } = self;
+        write!(
+            f,
+            "length mismatch: expected {} elements, got {}",
+            expected, actual
+        )
+    }
+}
+
+impl fmt::Display for ChannelCountMismatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ChannelCountMismatch { expected, actual } = self;
+        write!(
+            f,
+            "channel count mismatch: expected {} channels, got {}",
+            expected, actual
+        )
+    }
+}
+
+impl fmt::Display for EmptySource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let EmptySource { target } = self;
+        write!(
+            f,
+            "empty source: the image has no pixel to fill the {}x{} result from",
+            target.width, target.height
+        )
+    }
+}
+
+impl fmt::Display for AccumulatorOverflow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let AccumulatorOverflow {
+            required_capacity,
+            accumulator_capacity,
+        } = self;
+        write!(
+            f,
+            "accumulator overflow: image requires capacity for {}, \
+             but accumulator can hold at most {}",
+            required_capacity, accumulator_capacity
+        )
+    }
+}
+
+impl fmt::Display for LabelOverflow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let LabelOverflow { label_capacity } = self;
+        write!(
+            f,
+            "label overflow: image contains more components than the \
+             chosen label type can represent (capacity = {})",
+            label_capacity
+        )
+    }
+}
+
+impl fmt::Display for DidNotConverge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let DidNotConverge { steps } = self;
+        write!(
+            f,
+            "did not converge: no solution within the tolerance after {steps} steps"
+        )
     }
 }
 
@@ -827,10 +983,10 @@ mod tests {
 
     #[test]
     fn display_size_mismatch() {
-        let err = Error::SizeMismatch {
+        let err = Error::SizeMismatch(SizeMismatch {
             expected: Size::new(640, 480),
             actual: Size::new(320, 240),
-        };
+        });
         assert_eq!(
             err.to_string(),
             "size mismatch: expected 640x480, got 320x240"
@@ -861,7 +1017,7 @@ mod tests {
             "degenerate points: they determine no unique element of this kind"
         );
         assert_eq!(
-            Error::DidNotConverge { steps: 20 }.to_string(),
+            Error::DidNotConverge(DidNotConverge { steps: 20 }).to_string(),
             "did not converge: no solution within the tolerance after 20 steps"
         );
     }
@@ -890,9 +1046,9 @@ mod tests {
 
     #[test]
     fn display_empty_source() {
-        let err = Error::EmptySource {
+        let err = Error::EmptySource(EmptySource {
             target: Size::new(64, 48),
-        };
+        });
         assert_eq!(
             err.to_string(),
             "empty source: the image has no pixel to fill the 64x48 result from"
@@ -921,10 +1077,10 @@ mod tests {
 
     #[test]
     fn display_length_mismatch() {
-        let err = Error::LengthMismatch {
+        let err = Error::LengthMismatch(LengthMismatch {
             expected: 100,
             actual: 50,
-        };
+        });
         assert_eq!(
             err.to_string(),
             "length mismatch: expected 100 elements, got 50"
@@ -933,10 +1089,10 @@ mod tests {
 
     #[test]
     fn display_channel_count_mismatch() {
-        let err = Error::ChannelCountMismatch {
+        let err = Error::ChannelCountMismatch(ChannelCountMismatch {
             expected: 3,
             actual: 2,
-        };
+        });
         assert_eq!(
             err.to_string(),
             "channel count mismatch: expected 3 channels, got 2"
@@ -945,38 +1101,38 @@ mod tests {
 
     #[test]
     fn error_is_clone() {
-        let err = Error::LengthMismatch {
+        let err = Error::LengthMismatch(LengthMismatch {
             expected: 10,
             actual: 5,
-        };
+        });
         let cloned = err.clone();
         assert_eq!(err, cloned);
     }
 
     #[test]
     fn error_is_debug() {
-        let err = Error::SizeMismatch {
+        let err = Error::SizeMismatch(SizeMismatch {
             expected: Size::new(10, 10),
             actual: Size::new(5, 5),
-        };
+        });
         let debug = format!("{:?}", err);
         assert!(debug.contains("SizeMismatch"));
     }
 
     #[test]
     fn error_equality() {
-        let a = Error::LengthMismatch {
+        let a = Error::LengthMismatch(LengthMismatch {
             expected: 100,
             actual: 50,
-        };
-        let b = Error::LengthMismatch {
+        });
+        let b = Error::LengthMismatch(LengthMismatch {
             expected: 100,
             actual: 50,
-        };
-        let c = Error::LengthMismatch {
+        });
+        let c = Error::LengthMismatch(LengthMismatch {
             expected: 100,
             actual: 99,
-        };
+        });
         assert_eq!(a, b);
         assert_ne!(a, c);
     }
@@ -1219,23 +1375,23 @@ mod tests {
 
     #[test]
     fn different_variants_not_equal() {
-        let size_err = Error::SizeMismatch {
+        let size_err = Error::SizeMismatch(SizeMismatch {
             expected: Size::new(10, 10),
             actual: Size::new(5, 5),
-        };
-        let length_err = Error::LengthMismatch {
+        });
+        let length_err = Error::LengthMismatch(LengthMismatch {
             expected: 100,
             actual: 25,
-        };
+        });
         assert_ne!(size_err, length_err);
     }
 
     #[test]
     fn display_accumulator_overflow() {
-        let err = Error::AccumulatorOverflow {
+        let err = Error::AccumulatorOverflow(AccumulatorOverflow {
             required_capacity: 4_278_190_080,
             accumulator_capacity: 4_294_967_295,
-        };
+        });
         assert_eq!(
             err.to_string(),
             "accumulator overflow: image requires capacity for 4278190080, \
@@ -1245,24 +1401,24 @@ mod tests {
 
     #[test]
     fn accumulator_overflow_equality_and_clone() {
-        let a = Error::AccumulatorOverflow {
+        let a = Error::AccumulatorOverflow(AccumulatorOverflow {
             required_capacity: 100,
             accumulator_capacity: 50,
-        };
+        });
         let b = a.clone();
-        let c = Error::AccumulatorOverflow {
+        let c = Error::AccumulatorOverflow(AccumulatorOverflow {
             required_capacity: 100,
             accumulator_capacity: 51,
-        };
+        });
         assert_eq!(a, b);
         assert_ne!(a, c);
     }
 
     #[test]
     fn display_label_overflow() {
-        let err = Error::LabelOverflow {
+        let err = Error::LabelOverflow(LabelOverflow {
             label_capacity: u32::MAX,
-        };
+        });
         assert_eq!(
             err.to_string(),
             "label overflow: image contains more components than the chosen label type \
@@ -1272,13 +1428,13 @@ mod tests {
 
     #[test]
     fn label_overflow_equality_and_clone() {
-        let a = Error::LabelOverflow {
+        let a = Error::LabelOverflow(LabelOverflow {
             label_capacity: 255,
-        };
+        });
         let b = a.clone();
-        let c = Error::LabelOverflow {
+        let c = Error::LabelOverflow(LabelOverflow {
             label_capacity: 65_535,
-        };
+        });
         assert_eq!(a, b);
         assert_ne!(a, c);
     }
@@ -1291,10 +1447,10 @@ mod tests {
         fn assert_error<E: std::error::Error>() {}
         assert_error::<Error>();
 
-        let err: Box<dyn std::error::Error> = Box::new(Error::LengthMismatch {
+        let err: Box<dyn std::error::Error> = Box::new(Error::LengthMismatch(LengthMismatch {
             expected: 10,
             actual: 5,
-        });
+        }));
         // Display reachable through the trait object.
         assert!(err.to_string().contains("length mismatch"));
         // No wrapped source (no Error variant wraps another error today).

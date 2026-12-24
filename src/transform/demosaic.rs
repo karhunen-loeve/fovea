@@ -42,7 +42,7 @@
 //! ```
 
 use crate::border::{BorderPolicy, Mirror, compute_interior_region};
-use crate::error::{Error, ParameterError, Requirement, Value};
+use crate::error::{ParameterError, Requirement, Value};
 use crate::image::{Image, ImageView, ImageViewMut};
 use crate::pixel::{
     FromLinear, LinearPixel, MonoF32, RgbF32, ZeroablePixel,
@@ -736,11 +736,11 @@ impl BayerGains {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] unless every gain is finite and
+    /// Returns [`ParameterError`](crate::error::ParameterError) unless every gain is finite and
     /// non-negative. A negative gain would invert the channel and a NaN
     /// would erase it — both silent failures at the pixel level, so they
     /// are rejected where the number enters the API.
-    pub fn try_new(red: f32, green: f32, blue: f32) -> Result<Self, Error> {
+    pub fn try_new(red: f32, green: f32, blue: f32) -> Result<Self, ParameterError> {
         for (name, gain) in [
             ("red gain", red),
             ("green gain", green),
@@ -751,8 +751,7 @@ impl BayerGains {
                     name,
                     Requirement::FiniteNonNegative,
                     Value::F32(gain),
-                )
-                .into());
+                ));
             }
         }
         Ok(Self { red, green, blue })
@@ -1362,7 +1361,7 @@ mod tests {
     #[test]
     fn try_new_reports_the_first_unusable_gain() {
         // Green is checked before blue, so the NaN is reported, not the -1.
-        let Err(Error::InvalidParameter(e)) = BayerGains::try_new(1.0, f32::NAN, -1.0) else {
+        let Err(e) = BayerGains::try_new(1.0, f32::NAN, -1.0) else {
             panic!("a NaN gain must be rejected as a parameter");
         };
         assert_eq!(e.requirement(), Requirement::FiniteNonNegative);

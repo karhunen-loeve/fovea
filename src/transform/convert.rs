@@ -1,6 +1,5 @@
 use core::marker::PhantomData;
 
-use crate::Error;
 use crate::error::{ParameterError, Requirement, Value};
 
 #[cfg(test)]
@@ -2317,7 +2316,7 @@ where
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`](crate::Error::InvalidParameter)
+    /// Returns [`ParameterError`](crate::error::ParameterError)
     /// if any channel of `lo` exceeds the corresponding channel of `hi`,
     /// with the first such channel as the error's
     /// [`index`](crate::error::ParameterError::index).
@@ -2337,15 +2336,14 @@ where
     /// # Ok::<(), fovea::Error>(())
     /// ```
     #[inline]
-    pub fn try_new(lo: P, hi: P) -> Result<Self, Error> {
+    pub fn try_new(lo: P, hi: P) -> Result<Self, ParameterError> {
         match Self::inverted_channel(lo, hi) {
             None => Ok(Self { lo, hi }),
             // An inverted range would collapse every input to `hi`.
             Some(i) => {
                 Err(
                     ParameterError::new("clamp channel", Requirement::Ordered, Value::NotRecorded)
-                        .at(i)
-                        .into(),
+                        .at(i),
                 )
             }
         }
@@ -2737,7 +2735,7 @@ impl<P: Copy + ZeroablePixel> Depalettize<P> {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] if `entries.len() > 256`: an
+    /// Returns [`ParameterError`](crate::error::ParameterError) if `entries.len() > 256`: an
     /// [`Indexed8`] index can never reach past entry 255, so longer input
     /// could only be silently dead data.
     ///
@@ -2753,14 +2751,13 @@ impl<P: Copy + ZeroablePixel> Depalettize<P> {
     /// assert_eq!(strategy.convert(&Indexed8(2)), Rgb8::new(0, 0, 0)); // zero-filled
     /// # Ok::<(), fovea::Error>(())
     /// ```
-    pub fn try_from_slice(entries: &[P]) -> Result<Self, Error> {
+    pub fn try_from_slice(entries: &[P]) -> Result<Self, ParameterError> {
         if entries.len() > 256 {
             return Err(ParameterError::new(
                 "Depalettize palette length",
                 Requirement::AtMost(256),
                 Value::Usize(entries.len()),
-            )
-            .into());
+            ));
         }
         let mut palette = [P::zero(); 256];
         palette[..entries.len()].copy_from_slice(entries);
@@ -7611,7 +7608,7 @@ mod tests {
     #[test]
     fn depalettize_try_from_slice_rejects_over_256() {
         let entries = vec![Rgb8::new(0, 0, 0); 257];
-        let Err(Error::InvalidParameter(e)) = Depalettize::try_from_slice(&entries) else {
+        let Err(e) = Depalettize::try_from_slice(&entries) else {
             panic!("a 257-entry palette must be rejected as a parameter");
         };
         assert_eq!(e.requirement(), Requirement::AtMost(256));
@@ -9654,8 +9651,7 @@ mod tests {
 
     #[test]
     fn clamp_inverted_mono_is_an_error() {
-        let Err(Error::InvalidParameter(e)) = Clamp::try_new(Mono8::new(200), Mono8::new(50))
-        else {
+        let Err(e) = Clamp::try_new(Mono8::new(200), Mono8::new(50)) else {
             panic!("an inverted range must be rejected as a parameter");
         };
         assert_eq!(e.requirement(), Requirement::Ordered);
@@ -9665,9 +9661,7 @@ mod tests {
     #[test]
     fn clamp_inverted_single_channel_names_the_index() {
         // Channels 0 and 2 are fine; channel 1 (green) is inverted.
-        let Err(Error::InvalidParameter(e)) =
-            Clamp::try_new(Rgb8::new(10, 200, 10), Rgb8::new(200, 50, 200))
-        else {
+        let Err(e) = Clamp::try_new(Rgb8::new(10, 200, 10), Rgb8::new(200, 50, 200)) else {
             panic!("an inverted channel must be rejected as a parameter");
         };
         assert_eq!(e.index(), Some(1));
@@ -9693,9 +9687,7 @@ mod tests {
     fn clamp_try_new_reports_the_inverted_channel() {
         // Channels 0 and 2 are fine; channel 1 (green) is inverted. The
         // error names the first offending channel.
-        let Err(Error::InvalidParameter(e)) =
-            Clamp::try_new(Rgb8::new(10, 200, 10), Rgb8::new(200, 50, 200))
-        else {
+        let Err(e) = Clamp::try_new(Rgb8::new(10, 200, 10), Rgb8::new(200, 50, 200)) else {
             panic!("an inverted channel must be rejected as a parameter");
         };
         assert_eq!(e.requirement(), Requirement::Ordered);

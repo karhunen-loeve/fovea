@@ -10,8 +10,8 @@ use core::marker::PhantomData;
 use super::map::{AffineMap, ConformalMap, PlaneMap, sealed};
 use super::point::{Point, Vector};
 use super::units::LengthUnit;
+use crate::Angle;
 use crate::error::{ParameterError, Requirement, Value};
-use crate::{Angle, Error};
 
 type Units<D, C> = PhantomData<fn() -> (D, C)>;
 
@@ -72,13 +72,12 @@ fn finite_pair(v: [f64; 2]) -> bool {
     v[0].is_finite() && v[1].is_finite()
 }
 
-fn translation_error(t: [f64; 2]) -> Error {
+fn translation_error(t: [f64; 2]) -> ParameterError {
     ParameterError::new(
         "translation",
         Requirement::Finite,
         Value::F64Pair(t[0], t[1]),
     )
-    .into()
 }
 
 /// `x ↦ a·x + t`: the same factor on both axes, square pixels.
@@ -147,11 +146,11 @@ impl<D: LengthUnit, C: LengthUnit> UniformScale<D, C> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `factor` is not finite and positive,
+    /// [`ParameterError`](crate::error::ParameterError) if `factor` is not finite and positive,
     /// or so small that its reciprocal overflows.
-    pub fn try_linear(factor: f64) -> Result<Self, Error> {
+    pub fn try_linear(factor: f64) -> Result<Self, ParameterError> {
         Self::linear(factor).ok_or_else(|| {
-            ParameterError::new("factor", Requirement::FinitePositive, Value::F64(factor)).into()
+            ParameterError::new("factor", Requirement::FinitePositive, Value::F64(factor))
         })
     }
 
@@ -160,10 +159,10 @@ impl<D: LengthUnit, C: LengthUnit> UniformScale<D, C> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `factor` is rejected as in
+    /// [`ParameterError`](crate::error::ParameterError) if `factor` is rejected as in
     /// [`Self::try_linear`], or if the translation, or the inverse's
     /// translation, is not finite.
-    pub fn try_new(factor: f64, translation: Vector<C>) -> Result<Self, Error> {
+    pub fn try_new(factor: f64, translation: Vector<C>) -> Result<Self, ParameterError> {
         let linear = Self::try_linear(factor)?;
         let t = [translation.x, translation.y];
         let inverse_t = [-t[0] / factor, -t[1] / factor];
@@ -252,20 +251,19 @@ impl<D: LengthUnit, C: LengthUnit> AxisScale<D, C> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] naming the factor that is zero, not
+    /// [`ParameterError`](crate::error::ParameterError) naming the factor that is zero, not
     /// finite, or so small that its reciprocal overflows; or naming the
     /// normalized determinant where the factors differ by more than twelve
     /// orders of magnitude, which counts as singular under the one
     /// criterion all the classes share.
-    pub fn try_linear(x_factor: f64, y_factor: f64) -> Result<Self, Error> {
+    pub fn try_linear(x_factor: f64, y_factor: f64) -> Result<Self, ParameterError> {
         for (name, value) in [("x factor", x_factor), ("y factor", y_factor)] {
             if !invertible(value) {
                 return Err(ParameterError::new(
                     name,
                     Requirement::FiniteNonZero,
                     Value::F64(value),
-                )
-                .into());
+                ));
             }
         }
         Self::linear(x_factor, y_factor).ok_or_else(|| {
@@ -275,7 +273,6 @@ impl<D: LengthUnit, C: LengthUnit> AxisScale<D, C> {
                 Requirement::FiniteNonZero,
                 Value::F64(ax.min(ay) / ax.max(ay)),
             )
-            .into()
         })
     }
 
@@ -284,10 +281,14 @@ impl<D: LengthUnit, C: LengthUnit> AxisScale<D, C> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if a factor is rejected as in
+    /// [`ParameterError`](crate::error::ParameterError) if a factor is rejected as in
     /// [`Self::try_linear`], or if the translation, or the inverse's
     /// translation, is not finite.
-    pub fn try_new(x_factor: f64, y_factor: f64, translation: Vector<C>) -> Result<Self, Error> {
+    pub fn try_new(
+        x_factor: f64,
+        y_factor: f64,
+        translation: Vector<C>,
+    ) -> Result<Self, ParameterError> {
         let linear = Self::try_linear(x_factor, y_factor)?;
         let t = [translation.x, translation.y];
         let inverse_t = [-t[0] / x_factor, -t[1] / y_factor];
@@ -386,9 +387,9 @@ impl<D: LengthUnit, C: LengthUnit> Similarity<D, C> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `scale` is not finite and positive,
+    /// [`ParameterError`](crate::error::ParameterError) if `scale` is not finite and positive,
     /// or so small or large that its reciprocal is not normal.
-    pub fn try_linear(scale: f64, angle: Angle) -> Result<Self, Error> {
+    pub fn try_linear(scale: f64, angle: Angle) -> Result<Self, ParameterError> {
         Self::try_new(scale, angle, Vector::new(0.0, 0.0))
     }
 
@@ -399,14 +400,17 @@ impl<D: LengthUnit, C: LengthUnit> Similarity<D, C> {
     ///
     /// As [`Self::try_linear`], and if the translation, or the inverse's
     /// translation, is not finite.
-    pub fn try_new(scale: f64, angle: Angle, translation: Vector<C>) -> Result<Self, Error> {
+    pub fn try_new(
+        scale: f64,
+        angle: Angle,
+        translation: Vector<C>,
+    ) -> Result<Self, ParameterError> {
         if !(scale > 0.0 && invertible(scale)) {
             return Err(ParameterError::new(
                 "scale",
                 Requirement::FinitePositive,
                 Value::F64(scale),
-            )
-            .into());
+            ));
         }
         let (sin, cos) = angle.radians().sin_cos();
         let rotation = [cos, sin];
@@ -418,8 +422,7 @@ impl<D: LengthUnit, C: LengthUnit> Similarity<D, C> {
                 "scale",
                 Requirement::FinitePositive,
                 Value::F64(scale),
-            )
-            .into());
+            ));
         }
         let t = [translation.x, translation.y];
         // Inverse of p ↦ s·u·p + t: q ↦ (1/s)·conj(u)·(q − t).
@@ -512,7 +515,7 @@ impl<D: LengthUnit, C: LengthUnit> Affine<D, C> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if an entry is not finite (its index,
+    /// [`ParameterError`](crate::error::ParameterError) if an entry is not finite (its index,
     /// row-major, is recorded), or if the mapping counts as singular: the
     /// matrix's largest entry is not normal, the determinant divided by
     /// that entry squared is below 10⁻¹² in magnitude (a condition number
@@ -520,7 +523,7 @@ impl<D: LengthUnit, C: LengthUnit> Affine<D, C> {
     /// the inverse's largest coefficient is not normal. The criterion is
     /// scale-invariant, so the verdict matches the one the other classes
     /// give the same mapping.
-    pub fn try_linear(matrix: [[f64; 2]; 2]) -> Result<Self, Error> {
+    pub fn try_linear(matrix: [[f64; 2]; 2]) -> Result<Self, ParameterError> {
         Self::try_new(matrix, Vector::new(0.0, 0.0))
     }
 
@@ -531,13 +534,11 @@ impl<D: LengthUnit, C: LengthUnit> Affine<D, C> {
     ///
     /// As [`Self::try_linear`], and if the translation, or the inverse's
     /// translation, is not finite.
-    pub fn try_new(matrix: [[f64; 2]; 2], translation: Vector<C>) -> Result<Self, Error> {
+    pub fn try_new(matrix: [[f64; 2]; 2], translation: Vector<C>) -> Result<Self, ParameterError> {
         let entries = [matrix[0][0], matrix[0][1], matrix[1][0], matrix[1][1]];
         if let Some(i) = entries.iter().position(|v| !v.is_finite()) {
             return Err(
-                ParameterError::new("matrix", Requirement::Finite, Value::F64(entries[i]))
-                    .at(i)
-                    .into(),
+                ParameterError::new("matrix", Requirement::Finite, Value::F64(entries[i])).at(i),
             );
         }
         let [[a, b], [c, d]] = matrix;
@@ -551,8 +552,7 @@ impl<D: LengthUnit, C: LengthUnit> Affine<D, C> {
                 "normalized determinant",
                 Requirement::FiniteNonZero,
                 Value::F64(det_n),
-            )
-            .into());
+            ));
         };
         let t = [translation.x, translation.y];
         let moved = matrix_mul(inverse_matrix, t);
@@ -963,11 +963,8 @@ mod tests {
         (a.x - b.x).abs() <= tol && (a.y - b.y).abs() <= tol
     }
 
-    fn requirement_of(e: Error) -> (&'static str, Requirement, Value, Option<usize>) {
-        match e {
-            Error::InvalidParameter(p) => (p.parameter(), p.requirement(), p.value(), p.index()),
-            other => panic!("expected InvalidParameter, got {other:?}"),
-        }
+    fn requirement_of(p: ParameterError) -> (&'static str, Requirement, Value, Option<usize>) {
+        (p.parameter(), p.requirement(), p.value(), p.index())
     }
 
     const SAMPLES: [(f64, f64); 5] = [

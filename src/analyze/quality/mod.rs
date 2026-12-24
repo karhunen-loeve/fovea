@@ -77,7 +77,6 @@ pub use difference::{ChannelSquaredError, SquaredError, squared_error};
 #[doc(inline)]
 pub use structural::{SsimParams, ssim, ssim_map};
 
-use crate::Error;
 use crate::analyze::statistics::StatisticsChannel;
 use crate::error::{ParameterError, Requirement, Value};
 use crate::pixel::WhiteChannel;
@@ -99,7 +98,7 @@ use crate::pixel::WhiteChannel;
 ///   reports `1023`.
 /// - [`peak!`](crate::peak) takes a literal and checks it at compile time.
 /// - [`try_new`](Self::try_new) takes a computed value and reports
-///   [`Error::InvalidParameter`].
+///   a [`ParameterError`](crate::error::ParameterError).
 ///
 /// [`new`](Self::new) is the checked `const fn` under the macro; it returns
 /// [`Option`], so reaching for it by name cannot abort.
@@ -164,16 +163,17 @@ impl PeakValue {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] if `value` is zero, negative, NaN
+    /// Returns [`ParameterError`](crate::error::ParameterError) if `value` is zero, negative, NaN
     /// or infinite.
-    pub fn try_new(value: f64) -> Result<Self, Error> {
+    pub fn try_new(value: f64) -> Result<Self, ParameterError> {
         if value.is_finite() && value > 0.0 {
             Ok(Self(value))
         } else {
-            Err(
-                ParameterError::new("peak value", Requirement::FinitePositive, Value::F64(value))
-                    .into(),
-            )
+            Err(ParameterError::new(
+                "peak value",
+                Requirement::FinitePositive,
+                Value::F64(value),
+            ))
         }
     }
 

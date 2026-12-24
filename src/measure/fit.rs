@@ -362,9 +362,9 @@ macro_rules! threshold_rule {
             ///
             /// # Errors
             ///
-            /// [`Error::InvalidParameter`] if `threshold` is zero, negative,
+            /// [`ParameterError`](crate::error::ParameterError) if `threshold` is zero, negative,
             /// NaN or infinite.
-            pub fn try_new(threshold: Length<U>) -> Result<Self, Error> {
+            pub fn try_new(threshold: Length<U>) -> Result<Self, ParameterError> {
                 Self::new(threshold).ok_or_else(|| {
                     ParameterError::new(
                         $name,
@@ -1361,12 +1361,12 @@ mod tests {
         for bad in [0.0, -0.5, f64::NAN, f64::INFINITY] {
             assert!(Tukey::<Pixels>::new(Length::new(bad)).is_none());
             assert!(Huber::<Pixels>::new(Length::new(bad)).is_none());
-            let Err(Error::InvalidParameter(e)) = Tukey::<Pixels>::try_new(Length::new(bad)) else {
+            let Err(e) = Tukey::<Pixels>::try_new(Length::new(bad)) else {
                 panic!("{bad} accepted");
             };
             assert_eq!(e.parameter(), "Tukey threshold");
             assert_eq!(e.requirement(), Requirement::FinitePositive);
-            let Err(Error::InvalidParameter(e)) = Huber::<Pixels>::try_new(Length::new(bad)) else {
+            let Err(e) = Huber::<Pixels>::try_new(Length::new(bad)) else {
                 panic!("{bad} accepted");
             };
             assert_eq!(e.parameter(), "Huber threshold");

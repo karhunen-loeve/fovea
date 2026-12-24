@@ -113,11 +113,18 @@ impl<S> core::fmt::Debug for Caliper<S> {
     }
 }
 
-fn finite_point<S: PixelSpace>(name: &'static str, p: Point<S>) -> Result<[f64; 2], Error> {
+fn finite_point<S: PixelSpace>(
+    name: &'static str,
+    p: Point<S>,
+) -> Result<[f64; 2], ParameterError> {
     if p.x.is_finite() && p.y.is_finite() {
         Ok([p.x, p.y])
     } else {
-        Err(ParameterError::new(name, Requirement::Finite, Value::F64Pair(p.x, p.y)).into())
+        Err(ParameterError::new(
+            name,
+            Requirement::Finite,
+            Value::F64Pair(p.x, p.y),
+        ))
     }
 }
 
@@ -126,18 +133,18 @@ fn check(
     name: &'static str,
     requirement: Requirement,
     value: Value,
-) -> Result<(), Error> {
+) -> Result<(), ParameterError> {
     if ok {
         Ok(())
     } else {
-        Err(ParameterError::new(name, requirement, value).into())
+        Err(ParameterError::new(name, requirement, value))
     }
 }
 
 /// The number of samples in `0, step, …` up to `extent`, checked against
 /// [`MAX_CALIPER_SAMPLES`]. A quotient within rounding of a whole number
 /// counts as that number, so a step that divides the extent reaches its end.
-fn sample_count(name: &'static str, extent: f64, step: f64) -> Result<usize, Error> {
+fn sample_count(name: &'static str, extent: f64, step: f64) -> Result<usize, ParameterError> {
     let steps = (extent / step * (1.0 + 1e-12)).floor();
     let count = steps + 1.0;
     check(
@@ -149,7 +156,10 @@ fn sample_count(name: &'static str, extent: f64, step: f64) -> Result<usize, Err
     Ok(count as usize)
 }
 
-fn width_and_step<S: PixelSpace>(width: Length<S>, step: Length<S>) -> Result<(f64, f64), Error> {
+fn width_and_step<S: PixelSpace>(
+    width: Length<S>,
+    step: Length<S>,
+) -> Result<(f64, f64), ParameterError> {
     let (w, s) = (width.get(), step.get());
     check(
         w.is_finite() && w >= 0.0,
@@ -171,7 +181,7 @@ impl<S: PixelSpace> Caliper<S> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if a point is not finite, the segment
+    /// [`ParameterError`](crate::error::ParameterError) if a point is not finite, the segment
     /// has no length, `width` is negative or not finite, `step` is not
     /// finite and positive, or more than [`MAX_CALIPER_SAMPLES`] samples
     /// would be taken along or across the path.
@@ -180,7 +190,7 @@ impl<S: PixelSpace> Caliper<S> {
         end: Point<S>,
         width: Length<S>,
         step: Length<S>,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, ParameterError> {
         let a = finite_point("start", start)?;
         let b = finite_point("end", end)?;
         let (width, step) = width_and_step(width, step)?;
@@ -209,7 +219,7 @@ impl<S: PixelSpace> Caliper<S> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if the centre is not finite, `radius` is
+    /// [`ParameterError`](crate::error::ParameterError) if the centre is not finite, `radius` is
     /// not finite and positive, `sweep` is zero or a full turn or more,
     /// half the width is not below the
     /// radius, or a parameter is rejected as in [`Self::try_segment`].
@@ -242,7 +252,7 @@ impl<S: PixelSpace> Caliper<S> {
         sweep: Angle,
         width: Length<S>,
         step: Length<S>,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, ParameterError> {
         let c = finite_point("centre", centre)?;
         let (width, step) = width_and_step(width, step)?;
         let r = radius.get();
@@ -284,7 +294,7 @@ impl<S: PixelSpace> Caliper<S> {
         Self::assemble(path, length, width, step)
     }
 
-    fn assemble(path: Path, length: f64, width: f64, step: f64) -> Result<Self, Error> {
+    fn assemble(path: Path, length: f64, width: f64, step: f64) -> Result<Self, ParameterError> {
         let samples = sample_count("samples along the path", length, step)?;
         let half_lines = sample_count("samples across the path", width / 2.0, step)? - 1;
         Ok(Self {
@@ -539,10 +549,10 @@ mod tests {
         Length::new(v)
     }
 
-    fn rejected(r: Result<Caliper, Error>) -> (&'static str, Requirement) {
+    fn rejected(r: Result<Caliper, ParameterError>) -> (&'static str, Requirement) {
         match r {
-            Err(Error::InvalidParameter(e)) => (e.parameter(), e.requirement()),
-            other => panic!("expected a parameter error, got {other:?}"),
+            Err(e) => (e.parameter(), e.requirement()),
+            Ok(other) => panic!("expected a parameter error, got {other:?}"),
         }
     }
 

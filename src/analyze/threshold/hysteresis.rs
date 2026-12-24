@@ -5,7 +5,6 @@
 //! [`hysteresis_threshold_into`] pair, the [`HysteresisThresholds`]
 //! parameter type, and their tests.
 
-use crate::Error;
 use crate::analyze::components::{Connectivity8, connected_components};
 use crate::error::{ParameterError, Requirement, Value};
 use crate::image::{BinaryImage, Image, ImageView, RasterImage, RasterImageMut};
@@ -76,11 +75,11 @@ where
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] with
+    /// Returns [`ParameterError`](crate::error::ParameterError) with
     /// [`Requirement::Ordered`] if `!(low <= high)`, which includes either
     /// value being NaN. The error does not hold the two values, since `C`
     /// is generic; the caller passed them and still has them.
-    pub fn try_new(low: C, high: C) -> Result<Self, Error> {
+    pub fn try_new(low: C, high: C) -> Result<Self, ParameterError> {
         if low <= high {
             Ok(Self { low, high })
         } else {
@@ -88,8 +87,7 @@ where
                 "hysteresis thresholds",
                 Requirement::Ordered,
                 Value::NotRecorded,
-            )
-            .into())
+            ))
         }
     }
 }
@@ -515,7 +513,7 @@ mod tests {
     fn computed_pair_reports_misordering_as_a_value() {
         // The `try_new` half: thresholds picked from a magnitude histogram
         // can come out inverted, which is a value the caller handles.
-        let Err(Error::InvalidParameter(e)) = HysteresisThresholds::try_new(0.5_f32, 0.2) else {
+        let Err(e) = HysteresisThresholds::try_new(0.5_f32, 0.2) else {
             panic!("a misordered pair must be rejected as a parameter");
         };
         assert_eq!(e.requirement(), Requirement::Ordered);

@@ -1,4 +1,4 @@
-use crate::error::Error;
+use crate::error::SizeMismatch;
 use crate::image::ImageView;
 
 /// An iterator that pairs up pixels from two [`ImageView`]s of the same size.
@@ -97,7 +97,7 @@ where
 /// Pairs up pixels from two [`ImageView`]s of the **same size**, yielding
 /// `(A::Pixel, B::Pixel)` in row-major order.
 ///
-/// Returns `Err(Error::SizeMismatch)` if the two images have different
+/// Returns `Err(SizeMismatch)` if the two images have different
 /// dimensions.
 ///
 /// The returned iterator is agnostic about the concrete image types — the
@@ -130,13 +130,13 @@ where
 /// // Size mismatch → Err
 /// assert!(zip_pixels(&a, &b).is_err());
 /// ```
-pub fn zip_pixels<'a, A, B>(a: &'a A, b: &'a B) -> Result<ZipPixelsIter<'a, A, B>, Error>
+pub fn zip_pixels<'a, A, B>(a: &'a A, b: &'a B) -> Result<ZipPixelsIter<'a, A, B>, SizeMismatch>
 where
     A: ImageView,
     B: ImageView<Space = A::Space>,
 {
     if a.size() != b.size() {
-        return Err(Error::SizeMismatch {
+        return Err(SizeMismatch {
             expected: a.size(),
             actual: b.size(),
         });

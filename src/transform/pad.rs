@@ -128,9 +128,12 @@ where
 {
     let (size, left, top) = geometry.place(img.size())?;
     if img.size().area() == 0 && size.area() > 0 {
-        let value = border
-            .value_without_image()
-            .ok_or(Error::EmptySource { target: size })?;
+        let value =
+            border
+                .value_without_image()
+                .ok_or(Error::EmptySource(crate::error::EmptySource {
+                    target: size,
+                }))?;
         return Ok(Image::generate_in(size.width, size.height, |_, _| value));
     }
     Ok(Image::generate_in(size.width, size.height, |x, y| {
@@ -296,10 +299,7 @@ mod tests {
             pad(&empty, Size::new(2, 4), &Mirror),
             pad(&empty, m, &Wrap),
         ] {
-            assert!(
-                matches!(result, Err(Error::EmptySource { .. })),
-                "{result:?}"
-            );
+            assert!(matches!(result, Err(Error::EmptySource(..))), "{result:?}");
         }
     }
 

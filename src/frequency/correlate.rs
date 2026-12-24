@@ -7,6 +7,7 @@ use super::spectrum::{Spectrum, SpectrumSource};
 use super::units::{CyclesPerPixel, Frequency, canonical};
 use crate::analyze::peak::parabola_vertex;
 use crate::common::Extremum;
+use crate::error::SizeMismatch;
 use crate::error::{ParameterError, Requirement, Value};
 use crate::geometry::{PixelSpace, Pixels, Vector};
 use crate::image::{Image, RasterImage};
@@ -82,11 +83,11 @@ impl CorrelationRadius {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] unless `value` lies strictly between 0
+    /// [`ParameterError`](crate::error::ParameterError) unless `value` lies strictly between 0
     /// and 0.2.
-    pub fn try_new(value: f64) -> Result<Self, Error> {
+    pub fn try_new(value: f64) -> Result<Self, ParameterError> {
         Self::new(value)
-            .ok_or_else(|| ParameterError::new("radius", RADIUS_RANGE, Value::F64(value)).into())
+            .ok_or_else(|| ParameterError::new("radius", RADIUS_RANGE, Value::F64(value)))
     }
 
     /// The radius, in cycles per pixel.
@@ -297,11 +298,15 @@ impl<P: SpectrumSource, S: PixelSpace> PhaseReference<P, S> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `radius` does not exceed 3 frequency
+    /// [`ParameterError`](crate::error::ParameterError) if `radius` does not exceed 3 frequency
     /// bins of the image's shorter side, 3 / min(W, H) cycles per pixel;
     /// the error's interval names the smallest radius that does. No radius
     /// is large enough for an image with a side under 16 pixels, or none.
-    pub fn new<I, M>(reference: &I, radius: CorrelationRadius, method: M) -> Result<Self, Error>
+    pub fn new<I, M>(
+        reference: &I,
+        radius: CorrelationRadius,
+        method: M,
+    ) -> Result<Self, ParameterError>
     where
         I: RasterImage<Pixel = P, Space = S>,
         M: DftMethod<P>,
@@ -322,8 +327,7 @@ impl<P: SpectrumSource, S: PixelSpace> PhaseReference<P, S> {
                     high: MAX_RADIUS,
                 },
                 Value::F64(radius.get()),
-            )
-            .into());
+            ));
         }
         let transform = method.fit(size);
         let tables = method
@@ -372,13 +376,13 @@ impl<P: SpectrumSource, S: PixelSpace> PhaseReference<P, S> {
     ///
     /// # Errors
     ///
-    /// [`Error::SizeMismatch`] if `moving` is not of the reference's size.
-    pub fn locate<J>(&self, moving: &J) -> Result<Option<PhaseCorrelation<S>>, Error>
+    /// [`SizeMismatch`](crate::error::SizeMismatch) if `moving` is not of the reference's size.
+    pub fn locate<J>(&self, moving: &J) -> Result<Option<PhaseCorrelation<S>>, SizeMismatch>
     where
         J: RasterImage<Pixel = P, Space = S>,
     {
         if moving.size() != self.size {
-            return Err(Error::SizeMismatch {
+            return Err(SizeMismatch {
                 expected: self.size,
                 actual: moving.size(),
             });
@@ -604,12 +608,12 @@ where
     M: DftMethod<P>,
 {
     if moving.size() != reference.size() {
-        return Err(Error::SizeMismatch {
+        return Err(Error::SizeMismatch(SizeMismatch {
             expected: reference.size(),
             actual: moving.size(),
-        });
+        }));
     }
-    PhaseReference::new(reference, radius, method)?.locate(moving)
+    Ok(PhaseReference::new(reference, radius, method)?.locate(moving)?)
 }
 
 /// The Gaussian that halves at `r`, at the frequency `f` along one axis.
@@ -1020,12 +1024,12 @@ mod tests {
     fn images_of_different_sizes_are_an_error() {
         let a = Image::fill(64, 64, MonoF32::new(1.0));
         let b = Image::fill(64, 63, MonoF32::new(1.0));
-        let mismatch = Error::SizeMismatch {
+        let mismatch = SizeMismatch {
             expected: Size::new(64, 64),
             actual: Size::new(64, 63),
         };
         let radius = correlation_radius!(0.1);
-        assert_eq!(phase_correlate(&a, &b, radius, Auto), Err(mismatch.clone()));
+        assert_eq!(phase_correlate(&a, &b, radius, Auto), Err(mismatch.into()));
         let prepared = PhaseReference::new(&a, radius, Auto).unwrap();
         assert_eq!(prepared.locate(&b), Err(mismatch));
     }
@@ -1052,10 +1056,7 @@ mod tests {
     fn no_radius_fits_an_image_under_sixteen_pixels() {
         for size in [Size::new(15, 40), Size::new(40, 0), Size::new(0, 0)] {
             let img = Image::fill(size.width, size.height, MonoF32::new(1.0));
-            let err = PhaseReference::new(&img, correlation_radius!(0.199), Auto).unwrap_err();
-            let Error::InvalidParameter(e) = err else {
-                panic!("{err:?}")
-            };
+            let e = PhaseReference::new(&img, correlation_radius!(0.199), Auto).unwrap_err();
             assert_eq!(
                 e.requirement(),
                 Requirement::OpenInterval {
@@ -1092,7 +1093,7 @@ mod tests {
             assert_eq!(CorrelationRadius::new(bad), None, "{bad}");
             assert_eq!(
                 CorrelationRadius::try_new(bad).unwrap_err(),
-                ParameterError::new("radius", RADIUS_RANGE, Value::F64(bad)).into(),
+                ParameterError::new("radius", RADIUS_RANGE, Value::F64(bad)),
             );
         }
         for good in [1e-9, 0.03, 0.12, 0.199_999] {

@@ -1,3 +1,4 @@
+use crate::error::LengthMismatch;
 use std::marker::PhantomData;
 use std::ops::{Index, IndexMut};
 
@@ -811,16 +812,17 @@ fn check_strided(width: usize, height: usize, stride: usize, len: usize) -> Resu
         (height - 1)
             .checked_mul(stride)
             .and_then(|rows| rows.checked_add(width))
-            .ok_or(Error::LengthMismatch {
+            .ok_or(LengthMismatch {
                 expected: usize::MAX,
                 actual: len,
             })?
     };
     if len < required {
-        return Err(Error::LengthMismatch {
+        return Err(LengthMismatch {
             expected: required,
             actual: len,
-        });
+        }
+        .into());
     }
     Ok(())
 }
@@ -879,9 +881,9 @@ impl<T: fmt::Debug, S> fmt::Debug for ImageRef<'_, T, S> {
 
 impl<'a, T> ImageRef<'a, T, Pixels> {
     /// Contiguous full-frame view. Returns `Err` if `data.len() != width * height`.
-    pub fn new(width: usize, height: usize, data: &'a [T]) -> Result<Self, Error> {
+    pub fn new(width: usize, height: usize, data: &'a [T]) -> Result<Self, LengthMismatch> {
         let size = Size::new(width, height);
-        let expected = size.checked_area().ok_or(Error::LengthMismatch {
+        let expected = size.checked_area().ok_or(LengthMismatch {
             expected: usize::MAX,
             actual: data.len(),
         })?;
@@ -894,7 +896,7 @@ impl<'a, T> ImageRef<'a, T, Pixels> {
                 space: PhantomData,
             })
         } else {
-            Err(Error::LengthMismatch {
+            Err(LengthMismatch {
                 expected,
                 actual: data.len(),
             })
@@ -1125,9 +1127,9 @@ unsafe impl<T: Sync, S> Sync for ImageRefMut<'_, T, S> {}
 
 impl<'a, T> ImageRefMut<'a, T, Pixels> {
     /// Contiguous full-frame mutable view. Returns `Err` if `data.len() != width * height`.
-    pub fn new(width: usize, height: usize, data: &'a mut [T]) -> Result<Self, Error> {
+    pub fn new(width: usize, height: usize, data: &'a mut [T]) -> Result<Self, LengthMismatch> {
         let size = Size::new(width, height);
-        let expected = size.checked_area().ok_or(Error::LengthMismatch {
+        let expected = size.checked_area().ok_or(LengthMismatch {
             expected: usize::MAX,
             actual: data.len(),
         })?;
@@ -1144,7 +1146,7 @@ impl<'a, T> ImageRefMut<'a, T, Pixels> {
                 space: PhantomData,
             })
         } else {
-            Err(Error::LengthMismatch {
+            Err(LengthMismatch {
                 expected,
                 actual: data.len(),
             })
@@ -1710,7 +1712,11 @@ impl<T, S> Image<T, S> {
 
 impl<T, S: PixelSpace> Image<T, S> {
     /// [`Image::from_vec`] in the space `S`.
-    pub(crate) fn from_vec_in(width: usize, height: usize, data: Vec<T>) -> Result<Self, Error> {
+    pub(crate) fn from_vec_in(
+        width: usize,
+        height: usize,
+        data: Vec<T>,
+    ) -> Result<Self, LengthMismatch> {
         Image::<T, Pixels>::from_vec(width, height, data).map(Image::into_space)
     }
 
@@ -1738,9 +1744,9 @@ impl<T> Image<T, Pixels> {
     /// Create an `Image` from a `Vec` of pixel data.
     ///
     /// Returns `Err` if `data.len() != width * height`.
-    pub fn from_vec(width: usize, height: usize, data: Vec<T>) -> Result<Self, Error> {
+    pub fn from_vec(width: usize, height: usize, data: Vec<T>) -> Result<Self, LengthMismatch> {
         let size = Size::new(width, height);
-        let expected = size.checked_area().ok_or(Error::LengthMismatch {
+        let expected = size.checked_area().ok_or(LengthMismatch {
             expected: usize::MAX,
             actual: data.len(),
         })?;
@@ -1751,7 +1757,7 @@ impl<T> Image<T, Pixels> {
                 space: PhantomData,
             })
         } else {
-            Err(Error::LengthMismatch {
+            Err(LengthMismatch {
                 expected,
                 actual: data.len(),
             })
@@ -1792,7 +1798,11 @@ impl<T> Image<T, Pixels> {
     /// // ERROR: T::ALIGN > 1 — use Image::from_bytes_copy for aligned pixels.
     /// let _: Image<Mono16> = Image::from_raw_bytes(2, 1, raw).unwrap();
     /// ```
-    pub fn from_raw_bytes(width: usize, height: usize, bytes: Vec<u8>) -> Result<Self, Error>
+    pub fn from_raw_bytes(
+        width: usize,
+        height: usize,
+        bytes: Vec<u8>,
+    ) -> Result<Self, LengthMismatch>
     where
         T: PlainPixel,
     {
@@ -1811,7 +1821,7 @@ impl<T> Image<T, Pixels> {
             .saturating_mul(height)
             .saturating_mul(<T as PlainChannel>::SIZE);
         if bytes.len() != expected {
-            return Err(Error::LengthMismatch {
+            return Err(LengthMismatch {
                 expected,
                 actual: bytes.len(),
             });
@@ -1845,7 +1855,7 @@ impl<T> Image<T, Pixels> {
     /// all `PlainPixel` types regardless of alignment. It copies the byte data
     /// into a properly aligned allocation.
     ///
-    /// Returns `Err(Error::LengthMismatch)` if `bytes.len() != width * height * T::SIZE`.
+    /// Returns `Err(LengthMismatch)` if `bytes.len() != width * height * T::SIZE`.
     ///
     /// # Examples
     ///
@@ -1859,7 +1869,11 @@ impl<T> Image<T, Pixels> {
     /// let img: Image<Mono16> = Image::from_bytes_copy(2, 1, &bytes).unwrap();
     /// assert_eq!(img.width(), 2);
     /// ```
-    pub fn from_bytes_copy(width: usize, height: usize, bytes: &[u8]) -> Result<Self, Error>
+    pub fn from_bytes_copy(
+        width: usize,
+        height: usize,
+        bytes: &[u8],
+    ) -> Result<Self, LengthMismatch>
     where
         T: PlainPixel,
     {
@@ -1868,7 +1882,7 @@ impl<T> Image<T, Pixels> {
             .saturating_mul(height)
             .saturating_mul(<T as PlainChannel>::SIZE);
         if bytes.len() != expected {
-            return Err(Error::LengthMismatch {
+            return Err(LengthMismatch {
                 expected,
                 actual: bytes.len(),
             });
@@ -3270,7 +3284,7 @@ mod tests {
     fn test_from_raw_bytes_size_mismatch() {
         // bytes.len() doesn't match width * height * SIZE
         let bytes = vec![0u8; 7];
-        let result: Result<Image<Mono8>, Error> = Image::from_raw_bytes(2, 2, bytes);
+        let result: Result<Image<Mono8>, LengthMismatch> = Image::from_raw_bytes(2, 2, bytes);
         assert!(result.is_err()); // 7 != 2*2*1
     }
 
@@ -3536,7 +3550,7 @@ mod tests {
     #[test]
     fn test_from_raw_bytes_zero_size() {
         let raw: Vec<u8> = vec![];
-        let img: Result<Image<Mono8>, Error> = Image::from_raw_bytes(0, 0, raw);
+        let img: Result<Image<Mono8>, LengthMismatch> = Image::from_raw_bytes(0, 0, raw);
         assert!(img.is_ok());
         let img = img.unwrap();
         assert_eq!(img.width(), 0);
@@ -3768,11 +3782,10 @@ mod tests {
         let result = Image::<Mono8>::from_bytes_copy(2, 2, &bytes);
         assert!(result.is_err());
         match result {
-            Err(Error::LengthMismatch { expected, actual }) => {
+            Err(LengthMismatch { expected, actual }) => {
                 assert_eq!(expected, 4);
                 assert_eq!(actual, 3);
             }
-            Err(other) => panic!("expected LengthMismatch, got {:?}", other),
             Ok(_) => panic!("expected Err, got Ok"),
         }
     }
@@ -3856,10 +3869,10 @@ mod tests {
     #[test]
     fn from_strided_rejects_a_buffer_that_ends_early() {
         let mut data = padded_3x3();
-        let short = Some(Error::LengthMismatch {
+        let short = Some(Error::LengthMismatch(LengthMismatch {
             expected: 11,
             actual: 10,
-        });
+        }));
         assert_eq!(
             ImageRef::from_strided(3, 3, RowStride::pixels(4), &data[..10]).err(),
             short
@@ -3893,10 +3906,10 @@ mod tests {
         let data = [0u8; 4];
         assert_eq!(
             ImageRef::from_strided(2, 3, RowStride::pixels(usize::MAX), &data).err(),
-            Some(Error::LengthMismatch {
+            Some(Error::LengthMismatch(LengthMismatch {
                 expected: usize::MAX,
                 actual: 4,
-            })
+            }))
         );
     }
 
@@ -3911,10 +3924,10 @@ mod tests {
         assert_eq!(view.row(3), &[] as &[u8]);
         assert_eq!(
             ImageRef::from_strided(0, 4, RowStride::pixels(5), &data).err(),
-            Some(Error::LengthMismatch {
+            Some(Error::LengthMismatch(LengthMismatch {
                 expected: 15,
                 actual: 0,
-            })
+            }))
         );
     }
 
@@ -4432,21 +4445,21 @@ mod tests {
     fn image_from_vec_rejects_overflowing_dimensions() {
         let data = vec![0u8; 4];
         let res = Image::from_vec(usize::MAX, 2, data);
-        assert!(matches!(res, Err(Error::LengthMismatch { .. })));
+        assert!(matches!(res, Err(..)));
     }
 
     #[test]
     fn imageref_new_rejects_overflowing_dimensions() {
         let data = [0u8; 4];
         let res = ImageRef::new(usize::MAX, 2, &data);
-        assert!(matches!(res, Err(Error::LengthMismatch { .. })));
+        assert!(matches!(res, Err(..)));
     }
 
     #[test]
     fn imageref_mut_new_rejects_overflowing_dimensions() {
         let mut data = [0u8; 4];
         let res = ImageRefMut::new(usize::MAX, 2, &mut data);
-        assert!(matches!(res, Err(Error::LengthMismatch { .. })));
+        assert!(matches!(res, Err(..)));
     }
 
     #[test]

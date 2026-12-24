@@ -6,7 +6,6 @@ use core::marker::PhantomData;
 use super::map::PlaneMap;
 use super::point::Point;
 use super::units::LengthUnit;
-use crate::Error;
 use crate::error::{ParameterError, Requirement, Value};
 
 type M3 = [[f64; 3]; 3];
@@ -87,13 +86,13 @@ impl<D: LengthUnit, C: LengthUnit> Homography<D, C> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if an entry is not finite, the index
+    /// [`ParameterError`](crate::error::ParameterError) if an entry is not finite, the index
     /// counting row by row, or if the matrix counts as singular: its
     /// determinant, with the entries first divided by the largest
     /// magnitude, is below 10⁻¹² in magnitude, or the inverse's largest
     /// coefficient is not normal. A homography is defined up to scale, so
     /// the criterion sees the shape of the matrix, never its magnitude.
-    pub fn try_new(rows: [[f64; 3]; 3]) -> Result<Self, Error> {
+    pub fn try_new(rows: [[f64; 3]; 3]) -> Result<Self, ParameterError> {
         let entries = rows.as_flattened();
         if let Some(i) = entries.iter().position(|v| !v.is_finite()) {
             return Err(ParameterError::new(
@@ -101,8 +100,7 @@ impl<D: LengthUnit, C: LengthUnit> Homography<D, C> {
                 Requirement::Finite,
                 Value::F64(entries[i]),
             )
-            .at(i)
-            .into());
+            .at(i));
         }
         // The matrix criterion of the affine classes, with the entries
         // normalized by the largest magnitude first (v0.6.0 review C11):
@@ -125,8 +123,7 @@ impl<D: LengthUnit, C: LengthUnit> Homography<D, C> {
                 "normalized homography determinant",
                 Requirement::FiniteNonZero,
                 Value::F64(det_n),
-            )
-            .into());
+            ));
         }
         Ok(Self {
             matrix: rows,
@@ -191,7 +188,7 @@ mod tests {
 
     #[test]
     fn a_homography_rejects_entries_that_are_not_finite_and_singular_matrices() {
-        let Err(Error::InvalidParameter(e)) = Homography::<Pixels, Pixels>::try_new([
+        let Err(e) = Homography::<Pixels, Pixels>::try_new([
             [1.0, 0.0, 0.0],
             [0.0, f64::NAN, 0.0],
             [0.0, 0.0, 1.0],
@@ -200,8 +197,7 @@ mod tests {
         };
         assert_eq!((e.requirement(), e.index()), (Requirement::Finite, Some(4)));
         let singular = [[1.0, 2.0, 3.0], [2.0, 4.0, 6.0], [0.0, 0.0, 1.0]];
-        let Err(Error::InvalidParameter(e)) = Homography::<Pixels, Pixels>::try_new(singular)
-        else {
+        let Err(e) = Homography::<Pixels, Pixels>::try_new(singular) else {
             panic!("a singular matrix was accepted");
         };
         assert_eq!(e.requirement(), Requirement::FiniteNonZero);

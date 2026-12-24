@@ -125,7 +125,7 @@ impl SsimParams {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] if `k1` or `k2` is not finite and
+    /// Returns [`ParameterError`](crate::error::ParameterError) if `k1` or `k2` is not finite and
     /// strictly positive (both are denominators of the stabilized ratio, and a
     /// zero constant is what SSIM's instability at flat regions comes from),
     /// if `sigma` needs a kernel radius above [`MAX_RADIUS`], or if `sigma` is
@@ -139,15 +139,19 @@ impl SsimParams {
     /// this `Result` already exists for the two constants, refusing is free;
     /// the same reasoning rejected a zero radius in
     /// [`refine_corners`](crate::features::detect::refine_corners).
-    pub fn try_new(peak: PeakValue, sigma: Sigma, k1: f64, k2: f64) -> Result<Self, Error> {
+    pub fn try_new(
+        peak: PeakValue,
+        sigma: Sigma,
+        k1: f64,
+        k2: f64,
+    ) -> Result<Self, ParameterError> {
         for (name, value) in [("ssim k1", k1), ("ssim k2", k2)] {
             if !(value.is_finite() && value > 0.0) {
                 return Err(ParameterError::new(
                     name,
                     Requirement::FinitePositive,
                     Value::F64(value),
-                )
-                .into());
+                ));
             }
         }
 
@@ -162,10 +166,10 @@ impl SsimParams {
             )
         };
         if taps < 3 {
-            return Err(window(Requirement::AtLeast(3)).into());
+            return Err(window(Requirement::AtLeast(3)));
         }
         if taps > 2 * MAX_RADIUS + 1 {
-            return Err(window(Requirement::AtMost(2 * MAX_RADIUS + 1)).into());
+            return Err(window(Requirement::AtMost(2 * MAX_RADIUS + 1)));
         }
 
         Ok(Self {
@@ -392,10 +396,10 @@ where
     P::Channel: StatisticsChannel,
 {
     if a.size() != b.size() {
-        return Err(Error::SizeMismatch {
+        return Err(Error::SizeMismatch(crate::error::SizeMismatch {
             expected: a.size(),
             actual: b.size(),
-        });
+        }));
     }
 
     let window = params.window_size();
@@ -598,8 +602,7 @@ mod tests {
     fn a_non_positive_stabilizing_constant_is_refused() {
         let peak = PeakValue::of_pixel::<Mono8>();
         assert!(SsimParams::try_new(peak, sigma!(1.5), 0.0, 0.03).is_err());
-        let Err(Error::InvalidParameter(e)) = SsimParams::try_new(peak, sigma!(1.5), 0.01, -0.03)
-        else {
+        let Err(e) = SsimParams::try_new(peak, sigma!(1.5), 0.01, -0.03) else {
             panic!("a negative k2 must be rejected as a parameter");
         };
         assert_eq!(e.requirement(), Requirement::FinitePositive);
@@ -614,8 +617,7 @@ mod tests {
         // variance at all, and a score that is only the luminance term.
         let peak = PeakValue::of_pixel::<Mono8>();
         assert_eq!(gaussian_kernel_size(sigma!(0.1), SsimParams::TRUNCATE), 1);
-        let Err(Error::InvalidParameter(e)) = SsimParams::try_new(peak, sigma!(0.1), 0.01, 0.03)
-        else {
+        let Err(e) = SsimParams::try_new(peak, sigma!(0.1), 0.01, 0.03) else {
             panic!("a one-tap window must be rejected as a parameter");
         };
         assert_eq!(e.requirement(), Requirement::AtLeast(3));
@@ -632,8 +634,7 @@ mod tests {
         // not: MAX_RADIUS is 64, so radius = round(3σ) > 64 means σ > 21.5.
         let peak = PeakValue::of_pixel::<Mono8>();
         assert!(SsimParams::try_new(peak, sigma!(21.0), 0.01, 0.03).is_ok());
-        let Err(Error::InvalidParameter(e)) = SsimParams::try_new(peak, sigma!(40.0), 0.01, 0.03)
-        else {
+        let Err(e) = SsimParams::try_new(peak, sigma!(40.0), 0.01, 0.03) else {
             panic!("a window past the kernel capacity must be rejected as a parameter");
         };
         assert_eq!(e.requirement(), Requirement::AtMost(2 * MAX_RADIUS + 1));
@@ -785,10 +786,10 @@ mod tests {
         let b: Image<Mono8> = Image::fill(32, 33, Mono8::new(0));
         assert_eq!(
             ssim(&a, &b, params),
-            Err(Error::SizeMismatch {
+            Err(Error::SizeMismatch(crate::error::SizeMismatch {
                 expected: Size::new(32, 32),
                 actual: Size::new(32, 33),
-            })
+            }))
         );
     }
 

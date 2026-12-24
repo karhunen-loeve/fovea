@@ -338,9 +338,9 @@ where
                 match uf.make_set() {
                     Some(new_label) => new_label,
                     None => {
-                        return Err(Error::LabelOverflow {
+                        return Err(Error::LabelOverflow(crate::error::LabelOverflow {
                             label_capacity: u32::MAX,
-                        });
+                        }));
                     }
                 }
             } else {
@@ -380,9 +380,9 @@ where
                     // provisional counter in pass 1 would reject images
                     // whose components merely merge through many labels.
                     if label_count == L::MAX_LABEL {
-                        return Err(Error::LabelOverflow {
+                        return Err(Error::LabelOverflow(crate::error::LabelOverflow {
                             label_capacity: L::MAX_LABEL,
-                        });
+                        }));
                     }
                     let assigned = label_count + 1;
                     compact[root as usize] = assigned;
@@ -882,7 +882,9 @@ mod tests {
 
         let err = connected_components::<TinyLabel, Connectivity4, _>(&img).unwrap_err();
         match err {
-            Error::LabelOverflow { label_capacity } => assert_eq!(label_capacity, 3),
+            Error::LabelOverflow(crate::error::LabelOverflow { label_capacity }) => {
+                assert_eq!(label_capacity, 3)
+            }
             other => panic!("expected LabelOverflow, got {:?}", other),
         }
     }
@@ -935,7 +937,9 @@ mod tests {
 
         let err = connected_components::<TinyLabel, Connectivity4, _>(&img).unwrap_err();
         match err {
-            Error::LabelOverflow { label_capacity } => assert_eq!(label_capacity, 3),
+            Error::LabelOverflow(crate::error::LabelOverflow { label_capacity }) => {
+                assert_eq!(label_capacity, 3)
+            }
             other => panic!("expected LabelOverflow, got {:?}", other),
         }
     }

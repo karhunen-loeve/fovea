@@ -5,7 +5,7 @@ use super::engine::Cplx;
 use super::spectrum::{Spectrum, SpectrumSource};
 use super::units::{Bins, CyclesPerPixel, Frequency, FrequencyUnit};
 use crate::error::{ParameterError, Requirement, Value};
-use crate::{Angle, Error, Fold};
+use crate::{Angle, Fold};
 use core::marker::PhantomData;
 
 use crate::geometry::PixelSpace;
@@ -58,11 +58,11 @@ impl<U: FrequencyUnit> Cutoff<U> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `value` is zero, negative, NaN or
+    /// [`ParameterError`](crate::error::ParameterError) if `value` is zero, negative, NaN or
     /// infinite.
-    pub fn try_new(value: f64) -> Result<Self, Error> {
+    pub fn try_new(value: f64) -> Result<Self, ParameterError> {
         Self::new(value).ok_or_else(|| {
-            ParameterError::new("cutoff", Requirement::FinitePositive, Value::F64(value)).into()
+            ParameterError::new("cutoff", Requirement::FinitePositive, Value::F64(value))
         })
     }
 
@@ -78,9 +78,9 @@ impl Cutoff<CyclesPerPixel> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `value` is zero, negative, NaN or
+    /// [`ParameterError`](crate::error::ParameterError) if `value` is zero, negative, NaN or
     /// infinite.
-    pub fn cycles_per_pixel(value: f64) -> Result<Self, Error> {
+    pub fn cycles_per_pixel(value: f64) -> Result<Self, ParameterError> {
         Self::try_new(value)
     }
 }
@@ -90,9 +90,9 @@ impl Cutoff<Bins> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `value` is zero, negative, NaN or
+    /// [`ParameterError`](crate::error::ParameterError) if `value` is zero, negative, NaN or
     /// infinite.
-    pub fn bins(value: f64) -> Result<Self, Error> {
+    pub fn bins(value: f64) -> Result<Self, ParameterError> {
         Self::try_new(value)
     }
 }
@@ -172,20 +172,23 @@ impl<U: FrequencyUnit> Band<U> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] naming `low` if it is negative or not
+    /// [`ParameterError`](crate::error::ParameterError) naming `low` if it is negative or not
     /// finite, `high` if it is not finite, and the band if `low < high`
     /// does not hold.
-    pub fn try_new(low: f64, high: f64) -> Result<Self, Error> {
+    pub fn try_new(low: f64, high: f64) -> Result<Self, ParameterError> {
         if !(low.is_finite() && low >= 0.0) {
             return Err(ParameterError::new(
                 "low",
                 Requirement::FiniteNonNegative,
                 Value::F64(low),
-            )
-            .into());
+            ));
         }
         if !high.is_finite() {
-            return Err(ParameterError::new("high", Requirement::Finite, Value::F64(high)).into());
+            return Err(ParameterError::new(
+                "high",
+                Requirement::Finite,
+                Value::F64(high),
+            ));
         }
         Self::new(low, high).ok_or_else(|| {
             ParameterError::new(
@@ -193,7 +196,6 @@ impl<U: FrequencyUnit> Band<U> {
                 Requirement::StrictlyOrdered,
                 Value::F64Pair(low, high),
             )
-            .into()
         })
     }
 
@@ -216,7 +218,7 @@ impl Band<CyclesPerPixel> {
     /// # Errors
     ///
     /// As [`try_new`](Self::try_new).
-    pub fn cycles_per_pixel(low: f64, high: f64) -> Result<Self, Error> {
+    pub fn cycles_per_pixel(low: f64, high: f64) -> Result<Self, ParameterError> {
         Self::try_new(low, high)
     }
 }
@@ -227,7 +229,7 @@ impl Band<Bins> {
     /// # Errors
     ///
     /// As [`try_new`](Self::try_new).
-    pub fn bins(low: f64, high: f64) -> Result<Self, Error> {
+    pub fn bins(low: f64, high: f64) -> Result<Self, ParameterError> {
         Self::try_new(low, high)
     }
 }
@@ -903,11 +905,8 @@ mod tests {
         Frequency::cycles_per_pixel(fx, fy)
     }
 
-    fn requirement(e: Error) -> (R, Value) {
-        match e {
-            Error::InvalidParameter(p) => (p.requirement(), p.value()),
-            other => panic!("not a parameter error: {other:?}"),
-        }
+    fn requirement(p: ParameterError) -> (R, Value) {
+        (p.requirement(), p.value())
     }
 
     #[test]
@@ -1221,7 +1220,7 @@ mod tests {
     fn products_need_spectra_of_one_size() {
         let a = dft(&Image::fill(8, 4, MonoF32::new(1.0)), Auto);
         let mut b = dft(&Image::fill(4, 8, MonoF32::new(1.0)), Auto);
-        let mismatch = Err(Error::SizeMismatch {
+        let mismatch = Err(crate::error::SizeMismatch {
             expected: Size::new(4, 8),
             actual: Size::new(8, 4),
         });

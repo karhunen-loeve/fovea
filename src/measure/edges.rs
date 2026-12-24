@@ -3,7 +3,6 @@
 use core::f64::consts::TAU;
 
 use super::caliper::Profile;
-use crate::Error;
 use crate::Sigma;
 use crate::analyze::peak::{Extremum, parabola_vertex};
 use crate::error::{ParameterError, Requirement, Value};
@@ -88,16 +87,15 @@ impl MinContrast {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `value` is zero, negative, NaN or
+    /// [`ParameterError`](crate::error::ParameterError) if `value` is zero, negative, NaN or
     /// infinite.
-    pub fn try_new(value: f64) -> Result<Self, Error> {
+    pub fn try_new(value: f64) -> Result<Self, ParameterError> {
         Self::new(value).ok_or_else(|| {
             ParameterError::new(
                 "min contrast",
                 Requirement::FinitePositive,
                 Value::F64(value),
             )
-            .into()
         })
     }
 
@@ -1091,7 +1089,7 @@ mod tests {
         for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             assert!(MinContrast::new(bad).is_none());
             match MinContrast::try_new(bad) {
-                Err(Error::InvalidParameter(e)) => {
+                Err(e) => {
                     assert_eq!(e.requirement(), Requirement::FinitePositive);
                 }
                 other => panic!("{other:?}"),

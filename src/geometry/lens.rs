@@ -48,20 +48,22 @@ impl CameraMatrix {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if a focal length is not finite and
+    /// [`ParameterError`](crate::error::ParameterError) if a focal length is not finite and
     /// positive, or the principal point is not finite.
     pub fn try_new(
         focal_length: FocalLength,
         principal_point: Point<Pixels>,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, ParameterError> {
         for (name, f) in [
             ("focal length x", focal_length.x),
             ("focal length y", focal_length.y),
         ] {
             if !(f.is_finite() && f > 0.0) {
-                return Err(
-                    ParameterError::new(name, Requirement::FinitePositive, Value::F64(f)).into(),
-                );
+                return Err(ParameterError::new(
+                    name,
+                    Requirement::FinitePositive,
+                    Value::F64(f),
+                ));
             }
         }
         let (cx, cy) = (principal_point.x, principal_point.y);
@@ -70,8 +72,7 @@ impl CameraMatrix {
                 "principal point",
                 Requirement::Finite,
                 Value::F64Pair(cx, cy),
-            )
-            .into());
+            ));
         }
         Ok(Self {
             focal_length,
@@ -213,18 +214,22 @@ impl BrownConrady {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if a coefficient is not finite.
+    /// [`ParameterError`](crate::error::ParameterError) if a coefficient is not finite.
     pub fn try_new(
         camera: CameraMatrix,
         coefficients: BrownConradyCoefficients,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, ParameterError> {
         let BrownConradyCoefficients {
             radial: Radial { k1, k2, k3 },
             tangential: Tangential { p1, p2 },
         } = coefficients;
         for (name, v) in [("k1", k1), ("k2", k2), ("k3", k3), ("p1", p1), ("p2", p2)] {
             if !v.is_finite() {
-                return Err(ParameterError::new(name, Requirement::Finite, Value::F64(v)).into());
+                return Err(ParameterError::new(
+                    name,
+                    Requirement::Finite,
+                    Value::F64(v),
+                ));
             }
         }
         Ok(Self {
@@ -245,7 +250,7 @@ impl BrownConrady {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if the length is not one of 4, 5, 8, 12
+    /// [`ParameterError`](crate::error::ParameterError) if the length is not one of 4, 5, 8, 12
     /// or 14, if a coefficient is not finite, or if a coefficient after the
     /// fifth is not zero; the index is recorded.
     ///
@@ -264,14 +269,13 @@ impl BrownConrady {
     /// assert!(BrownConrady::from_opencv(cam, &rational).is_err());
     /// # Ok::<(), fovea::Error>(())
     /// ```
-    pub fn from_opencv(camera: CameraMatrix, coefficients: &[f64]) -> Result<Self, Error> {
+    pub fn from_opencv(camera: CameraMatrix, coefficients: &[f64]) -> Result<Self, ParameterError> {
         if !OPENCV_LENGTHS.contains(&coefficients.len()) {
             return Err(ParameterError::new(
                 "distortion coefficient count",
                 Requirement::OneOf(OPENCV_LENGTHS),
                 Value::Usize(coefficients.len()),
-            )
-            .into());
+            ));
         }
         for (i, &v) in coefficients.iter().enumerate() {
             if !v.is_finite() {
@@ -280,8 +284,7 @@ impl BrownConrady {
                     Requirement::Finite,
                     Value::F64(v),
                 )
-                .at(i)
-                .into());
+                .at(i));
             }
             if i >= 5 && v != 0.0 {
                 return Err(ParameterError::new(
@@ -289,8 +292,7 @@ impl BrownConrady {
                     Requirement::Zero,
                     Value::F64(v),
                 )
-                .at(i)
-                .into());
+                .at(i));
             }
         }
         let c = coefficients;
@@ -365,7 +367,7 @@ impl BrownConrady {
     /// // A barrel this strong maps no ideal point further than about 609 px
     /// // from the centre, so a point 800 px out has no correction.
     /// let beyond = Point::new(640.0 + 800.0, 480.0);
-    /// assert!(matches!(lens.undistort_point(beyond), Err(Error::DidNotConverge { .. })));
+    /// assert!(matches!(lens.undistort_point(beyond), Err(Error::DidNotConverge(..))));
     /// # Ok::<(), fovea::Error>(())
     /// ```
     ///
@@ -406,18 +408,22 @@ impl BrownConrady {
                 return if x * x + y * y < self.fold && det > 0.0 {
                     Ok(self.camera.to_pixels(x, y))
                 } else {
-                    Err(Error::DidNotConverge { steps: step })
+                    Err(Error::DidNotConverge(crate::error::DidNotConverge {
+                        steps: step,
+                    }))
                 };
             }
             let (sx, sy) = ((d * ex - b * ey) / det, (a * ey - c * ex) / det);
             if !(sx.is_finite() && sy.is_finite()) {
-                return Err(Error::DidNotConverge { steps: step });
+                return Err(Error::DidNotConverge(crate::error::DidNotConverge {
+                    steps: step,
+                }));
             }
             (x, y) = (x - sx, y - sy);
         }
-        Err(Error::DidNotConverge {
+        Err(Error::DidNotConverge(crate::error::DidNotConverge {
             steps: UNDISTORT_MAX_STEPS,
-        })
+        }))
     }
 
     /// `1 + k1·r² + k2·r⁴ + k3·r⁶`.
@@ -574,13 +580,13 @@ mod tests {
     fn the_camera_matrix_validates_its_parts() {
         for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             let e = CameraMatrix::try_new(FocalLength { x: 1.0, y: bad }, Point::new(0.0, 0.0));
-            let Err(Error::InvalidParameter(e)) = e else {
+            let Err(e) = e else {
                 panic!("{bad} accepted");
             };
             assert_eq!(e.parameter(), "focal length y");
         }
         let e = CameraMatrix::try_new(FocalLength { x: 1.0, y: 1.0 }, Point::new(f64::NAN, 0.0));
-        let Err(Error::InvalidParameter(e)) = e else {
+        let Err(e) = e else {
             panic!("a NaN principal point was accepted");
         };
         assert_eq!(e.value(), Value::F64Pair(f64::NAN, 0.0));
@@ -606,7 +612,7 @@ mod tests {
 
     #[test]
     fn from_opencv_checks_length_finiteness_and_unused_coefficients() {
-        let Err(Error::InvalidParameter(e)) = BrownConrady::from_opencv(camera(), &[0.0; 6]) else {
+        let Err(e) = BrownConrady::from_opencv(camera(), &[0.0; 6]) else {
             panic!("six coefficients accepted");
         };
         assert_eq!(e.requirement(), Requirement::OneOf(OPENCV_LENGTHS));
@@ -614,13 +620,11 @@ mod tests {
         fourteen[0] = -0.1;
         assert!(BrownConrady::from_opencv(camera(), &fourteen).is_ok());
         fourteen[12] = 1e-3;
-        let Err(Error::InvalidParameter(e)) = BrownConrady::from_opencv(camera(), &fourteen) else {
+        let Err(e) = BrownConrady::from_opencv(camera(), &fourteen) else {
             panic!("a tilt coefficient was dropped");
         };
         assert_eq!((e.requirement(), e.index()), (Requirement::Zero, Some(12)));
-        let Err(Error::InvalidParameter(e)) =
-            BrownConrady::from_opencv(camera(), &[0.0, f64::NAN, 0.0, 0.0])
-        else {
+        let Err(e) = BrownConrady::from_opencv(camera(), &[0.0, f64::NAN, 0.0, 0.0]) else {
             panic!("NaN accepted");
         };
         assert_eq!((e.requirement(), e.index()), (Requirement::Finite, Some(1)));
@@ -632,7 +636,7 @@ mod tests {
             },
             tangential: Tangential { p1: 0.0, p2: 0.0 },
         };
-        let Err(Error::InvalidParameter(e)) = BrownConrady::try_new(camera(), bad) else {
+        let Err(e) = BrownConrady::try_new(camera(), bad) else {
             panic!("an infinite k3 was accepted");
         };
         assert_eq!(e.parameter(), "k3");
@@ -694,7 +698,7 @@ mod tests {
         let corrected = l.undistort_point(seen);
         match corrected {
             Ok(p) => assert!(p.x - 640.0 < 913.0, "a root beyond the fold: {p:?}"),
-            Err(e) => assert!(matches!(e, Error::DidNotConverge { .. })),
+            Err(e) => assert!(matches!(e, Error::DidNotConverge(..))),
         }
         // Over a wide field, every accepted correction lies where the model
         // is one-to-one.
@@ -721,7 +725,7 @@ mod tests {
         for r in [700.0, 800.0] {
             let p = Point::new(640.0 + r, 480.0);
             let q = l.undistort_point(p);
-            assert!(matches!(q, Err(Error::DidNotConverge { .. })), "{r}: {q:?}");
+            assert!(matches!(q, Err(Error::DidNotConverge(..))), "{r}: {q:?}");
         }
         // Here the fold sits at a distorted radius of about 566 px: 560 px
         // is corrected on the first branch, the rest lie beyond.
@@ -730,7 +734,7 @@ mod tests {
         assert!((q.x - 640.0 - 797.3).abs() < 0.1, "{q:?}");
         for r in [600.0, 700.0, 800.0] {
             let q = l.undistort_point(Point::new(640.0 + r, 480.0));
-            assert!(matches!(q, Err(Error::DidNotConverge { .. })), "{r}: {q:?}");
+            assert!(matches!(q, Err(Error::DidNotConverge(..))), "{r}: {q:?}");
         }
         // Along one ray the answers are Ok up to the fold and Err beyond,
         // never Ok again.
@@ -777,7 +781,7 @@ mod tests {
     fn a_point_beyond_the_fold_does_not_converge() {
         let l = lens(-0.4, 0.0, 0.0, 0.0, 0.0);
         let r = l.undistort_point(Point::new(640.0 + 800.0, 480.0));
-        assert!(matches!(r, Err(Error::DidNotConverge { .. })), "{r:?}");
+        assert!(matches!(r, Err(Error::DidNotConverge(..))), "{r:?}");
         let r = l.undistort_point(Point::new(f64::NAN, 1.0));
         assert!(matches!(r, Err(Error::InvalidParameter(_))));
     }

@@ -4,7 +4,6 @@ use core::fmt;
 
 use super::point::{Length, Point, Vector};
 use super::units::LengthUnit;
-use crate::Error;
 use crate::error::{ParameterError, Requirement, Value};
 use crate::{Angle, Fold};
 
@@ -140,17 +139,16 @@ impl<U: LengthUnit> Line<U> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `direction` has a component that is
+    /// [`ParameterError`](crate::error::ParameterError) if `direction` has a component that is
     /// not finite, or a length of zero or one too small to scale.
-    pub fn try_new(point: Point<U>, direction: Vector<U>) -> Result<Self, Error> {
+    pub fn try_new(point: Point<U>, direction: Vector<U>) -> Result<Self, ParameterError> {
         match unit_direction(direction) {
             Some(direction) => Ok(Self { point, direction }),
             None => Err(ParameterError::new(
                 "line direction",
                 Requirement::FiniteNonZero,
                 Value::F64Pair(direction.x, direction.y),
-            )
-            .into()),
+            )),
         }
     }
 
@@ -158,9 +156,9 @@ impl<U: LengthUnit> Line<U> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if the two points are equal or their
+    /// [`ParameterError`](crate::error::ParameterError) if the two points are equal or their
     /// difference is not finite, as in [`Self::try_new`].
-    pub fn try_through(from: Point<U>, to: Point<U>) -> Result<Self, Error> {
+    pub fn try_through(from: Point<U>, to: Point<U>) -> Result<Self, ParameterError> {
         Self::try_new(from, to - from)
     }
 
@@ -218,13 +216,17 @@ impl<U: LengthUnit> Circle<U> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `radius` is not finite and positive.
-    pub fn try_new(center: Point<U>, radius: Length<U>) -> Result<Self, Error> {
+    /// [`ParameterError`](crate::error::ParameterError) if `radius` is not finite and positive.
+    pub fn try_new(center: Point<U>, radius: Length<U>) -> Result<Self, ParameterError> {
         let r = radius.get();
         if r.is_finite() && r > 0.0 {
             Ok(Self { center, radius })
         } else {
-            Err(ParameterError::new("radius", Requirement::FinitePositive, Value::F64(r)).into())
+            Err(ParameterError::new(
+                "radius",
+                Requirement::FinitePositive,
+                Value::F64(r),
+            ))
         }
     }
 
@@ -258,7 +260,7 @@ impl<U: LengthUnit> Ellipse<U> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameter`] if `semi_minor` is not finite and
+    /// [`ParameterError`](crate::error::ParameterError) if `semi_minor` is not finite and
     /// positive, if `semi_major` is not finite, or if `semi_major` is
     /// smaller than `semi_minor`.
     pub fn try_new(
@@ -266,31 +268,28 @@ impl<U: LengthUnit> Ellipse<U> {
         semi_major: Length<U>,
         semi_minor: Length<U>,
         orientation: Angle<Fold<2>>,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, ParameterError> {
         let (a, b) = (semi_major.get(), semi_minor.get());
         if !(b.is_finite() && b > 0.0) {
             return Err(ParameterError::new(
                 "semi-minor axis",
                 Requirement::FinitePositive,
                 Value::F64(b),
-            )
-            .into());
+            ));
         }
         if !a.is_finite() {
             return Err(ParameterError::new(
                 "semi-major axis",
                 Requirement::FinitePositive,
                 Value::F64(a),
-            )
-            .into());
+            ));
         }
         if a < b {
             return Err(ParameterError::new(
                 "semi-axes (minor, major)",
                 Requirement::Ordered,
                 Value::F64Pair(b, a),
-            )
-            .into());
+            ));
         }
         Ok(Self {
             center,
@@ -627,7 +626,7 @@ mod tests {
             Vector::new(f64::INFINITY, 0.0),
             Vector::new(1e-320, 0.0),
         ] {
-            let Err(Error::InvalidParameter(e)) = Line::try_new(px(0.0, 0.0), bad) else {
+            let Err(e) = Line::try_new(px(0.0, 0.0), bad) else {
                 panic!("{bad:?} accepted");
             };
             assert_eq!(e.requirement(), Requirement::FiniteNonZero);
@@ -658,9 +657,7 @@ mod tests {
     #[test]
     fn circles_validate_the_radius() {
         for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-            let Err(Error::InvalidParameter(e)) =
-                Circle::<Pixels>::try_new(px(0.0, 0.0), Length::new(bad))
-            else {
+            let Err(e) = Circle::<Pixels>::try_new(px(0.0, 0.0), Length::new(bad)) else {
                 panic!("radius {bad} accepted");
             };
             assert_eq!(e.requirement(), Requirement::FinitePositive);
@@ -677,7 +674,7 @@ mod tests {
             Ellipse::<Pixels>::try_new(px(0.0, 0.0), Length::new(a), Length::new(b), axis(0.0))
         };
         assert!(at(3.0, 3.0).is_ok());
-        let Err(Error::InvalidParameter(e)) = at(2.0, 3.0) else {
+        let Err(e) = at(2.0, 3.0) else {
             panic!("wrong order accepted");
         };
         assert_eq!(e.requirement(), Requirement::Ordered);
@@ -688,12 +685,12 @@ mod tests {
             (3.0, f64::NAN),
             (f64::INFINITY, 1.0),
         ] {
-            let Err(Error::InvalidParameter(e)) = at(a, b) else {
+            let Err(e) = at(a, b) else {
                 panic!("({a}, {b}) accepted");
             };
             assert_eq!(e.requirement(), Requirement::FinitePositive);
         }
-        let Err(Error::InvalidParameter(e)) = at(f64::NAN, 1.0) else {
+        let Err(e) = at(f64::NAN, 1.0) else {
             panic!("NaN semi-major accepted");
         };
         assert_eq!(e.parameter(), "semi-major axis");

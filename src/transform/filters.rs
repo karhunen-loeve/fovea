@@ -16,7 +16,7 @@
 //! pixel type by default (using [`FromLinear`] for the final conversion).
 
 use crate::border::BorderPolicy;
-use crate::error::Error;
+use crate::error::SizeMismatch;
 use crate::image::{
     Image, ImageRef, Neighborhood, RasterImage, RasterImageMut, SeparableKernel, gaussian_kernel_1d,
 };
@@ -830,7 +830,7 @@ where
 ///
 /// # Errors
 ///
-/// Returns [`Error::SizeMismatch`] if `gx` and `gy` differ in dimensions.
+/// Returns [`SizeMismatch`](crate::error::SizeMismatch) if `gx` and `gy` differ in dimensions.
 ///
 /// # Example
 ///
@@ -845,7 +845,7 @@ where
 /// let mag = gradient_magnitude(&gx, &gy).unwrap();
 /// assert!((mag.pixel_at(0, 0).value() - 5.0).abs() < 1e-5);
 /// ```
-pub fn gradient_magnitude<IA, IB, P>(gx: &IA, gy: &IB) -> Result<Image<P, IA::Space>, Error>
+pub fn gradient_magnitude<IA, IB, P>(gx: &IA, gy: &IB) -> Result<Image<P, IA::Space>, SizeMismatch>
 where
     IA: RasterImage<Pixel = P>,
     IB: RasterImage<Pixel = P, Space = IA::Space>,
@@ -868,7 +868,7 @@ where
 ///
 /// # Errors
 ///
-/// Returns [`Error::SizeMismatch`] if `gx` and `gy` differ in dimensions.
+/// Returns [`SizeMismatch`](crate::error::SizeMismatch) if `gx` and `gy` differ in dimensions.
 ///
 /// # Example
 ///
@@ -884,7 +884,7 @@ where
 /// let dir = gradient_direction(&gx, &gy).unwrap();
 /// assert!((dir.pixel_at(0, 0).value() - FRAC_PI_2).abs() < 1e-6);
 /// ```
-pub fn gradient_direction<IA, IB, P>(gx: &IA, gy: &IB) -> Result<Image<P, IA::Space>, Error>
+pub fn gradient_direction<IA, IB, P>(gx: &IA, gy: &IB) -> Result<Image<P, IA::Space>, SizeMismatch>
 where
     IA: RasterImage<Pixel = P>,
     IB: RasterImage<Pixel = P, Space = IA::Space>,
@@ -1040,7 +1040,7 @@ where
 ///
 /// # Errors
 ///
-/// Returns [`Error::SizeMismatch`] if `magnitude` and `direction` differ
+/// Returns [`SizeMismatch`](crate::error::SizeMismatch) if `magnitude` and `direction` differ
 /// in dimensions — two separately produced input images, the same
 /// input-vs-input relation as [`combine_images`](crate::transform::combine_images).
 ///
@@ -1068,7 +1068,7 @@ where
 pub fn non_maximum_suppression<IM, IA, P>(
     magnitude: &IM,
     direction: &IA,
-) -> Result<Image<P, IM::Space>, Error>
+) -> Result<Image<P, IM::Space>, SizeMismatch>
 where
     IM: RasterImage<Pixel = P>,
     IA: RasterImage<Pixel = P, Space = IM::Space>,
@@ -1077,7 +1077,7 @@ where
     f64: From<P::Channel>,
 {
     if magnitude.size() != direction.size() {
-        return Err(Error::SizeMismatch {
+        return Err(SizeMismatch {
             expected: magnitude.size(),
             actual: direction.size(),
         });
@@ -2162,10 +2162,10 @@ mod tests {
     fn nms_size_mismatch_is_error() {
         let mag = Image::fill(4, 4, MonoF32::new(1.0));
         let dir = Image::fill(3, 4, MonoF32::new(0.0));
-        let result: Result<Image<MonoF32>, Error> = non_maximum_suppression(&mag, &dir);
+        let result: Result<Image<MonoF32>, SizeMismatch> = non_maximum_suppression(&mag, &dir);
         assert_eq!(
             result.unwrap_err(),
-            Error::SizeMismatch {
+            SizeMismatch {
                 expected: Size::new(4, 4),
                 actual: Size::new(3, 4),
             }

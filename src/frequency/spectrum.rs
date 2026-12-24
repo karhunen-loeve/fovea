@@ -3,12 +3,13 @@
 use super::engine::{Axis, Cplx, transpose};
 use super::method::DftMethod;
 use super::units::{Frequency, FrequencyIndex, FrequencyUnit, canonical, convert, frequency_in};
+use crate::error::SizeMismatch;
 use core::marker::PhantomData;
 
+use crate::Size;
 use crate::geometry::{PixelSpace, Pixels, SpectrumPixels};
 use crate::image::{Image, RasterImage};
 use crate::pixel::{ComplexF32, ComplexF64, MonoF32, MonoF64};
-use crate::{Error, Size};
 
 pub(super) mod sealed {
     /// The conversion between a source pixel and the real part of a bin.
@@ -195,7 +196,7 @@ impl<P: SpectrumSource, S: PixelSpace> Spectrum<P, S> {
     ///
     /// # Errors
     ///
-    /// [`Error::SizeMismatch`] if the two images were not of one size.
+    /// [`SizeMismatch`](crate::error::SizeMismatch) if the two images were not of one size.
     ///
     /// # Example
     ///
@@ -214,7 +215,7 @@ impl<P: SpectrumSource, S: PixelSpace> Spectrum<P, S> {
     /// assert!((moved.pixel_at(3, 0).0 - 2.0).abs() < 1e-12);
     /// # Ok::<(), fovea::Error>(())
     /// ```
-    pub fn multiply(&mut self, other: &Spectrum<P, S>) -> Result<(), Error> {
+    pub fn multiply(&mut self, other: &Spectrum<P, S>) -> Result<(), SizeMismatch> {
         self.combine(other, |a, b| a * b)
     }
 
@@ -228,7 +229,7 @@ impl<P: SpectrumSource, S: PixelSpace> Spectrum<P, S> {
     ///
     /// # Errors
     ///
-    /// [`Error::SizeMismatch`] if the two images were not of one size.
+    /// [`SizeMismatch`](crate::error::SizeMismatch) if the two images were not of one size.
     ///
     /// # Example
     ///
@@ -244,7 +245,7 @@ impl<P: SpectrumSource, S: PixelSpace> Spectrum<P, S> {
     /// assert_eq!(power.at(FrequencyIndex::new(1, 1)).map(|b| b.im), Some(0.0));
     /// # Ok::<(), fovea::Error>(())
     /// ```
-    pub fn multiply_conjugate(&mut self, other: &Spectrum<P, S>) -> Result<(), Error> {
+    pub fn multiply_conjugate(&mut self, other: &Spectrum<P, S>) -> Result<(), SizeMismatch> {
         self.combine(other, |a, b| a * b.conj())
     }
 
@@ -252,9 +253,9 @@ impl<P: SpectrumSource, S: PixelSpace> Spectrum<P, S> {
         &mut self,
         other: &Spectrum<P, S>,
         op: impl Fn(P::Bin, P::Bin) -> P::Bin,
-    ) -> Result<(), Error> {
+    ) -> Result<(), SizeMismatch> {
         if self.source_size != other.source_size {
-            return Err(Error::SizeMismatch {
+            return Err(SizeMismatch {
                 expected: self.source_size,
                 actual: other.source_size,
             });
@@ -1002,7 +1003,7 @@ mod tests {
                 assert!((back.pixel_at(x, y).0 - ideal.pixel_at(x, y).0).abs() < 1e-12);
             }
         }
-        let back: Result<Image<MonoF64, IdealPixels>, Error> = spectrum.inverse(Radix2);
+        let back: Result<Image<MonoF64, IdealPixels>, crate::Error> = spectrum.inverse(Radix2);
         assert!(back.is_err(), "6 x 5 is no power of two");
         // The views leave the source's space: they lie in SpectrumPixels.
         let centered: Image<ComplexF64, SpectrumPixels> = spectrum.centered();

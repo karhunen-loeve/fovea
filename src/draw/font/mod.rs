@@ -151,10 +151,10 @@ impl<'a> BitmapFont<'a> {
             .and_then(|glyph| glyph.checked_mul(chars.len()))
             .unwrap_or(usize::MAX);
         if pixels.len() != expected {
-            return Err(Error::LengthMismatch {
+            return Err(Error::LengthMismatch(crate::error::LengthMismatch {
                 expected,
                 actual: pixels.len(),
-            });
+            }));
         }
         Ok(Self::from_parts(cell, chars, pixels))
     }
@@ -314,17 +314,17 @@ mod tests {
         );
         assert_eq!(
             BitmapFont::try_new(Size::new(9, 2), &chars, &pixels).err(),
-            Some(Error::LengthMismatch {
+            Some(Error::LengthMismatch(crate::error::LengthMismatch {
                 expected: 8,
                 actual: 4,
-            })
+            }))
         );
         assert_eq!(
             BitmapFont::try_new(Size::new(usize::MAX, usize::MAX), &chars, &pixels).err(),
-            Some(Error::LengthMismatch {
+            Some(Error::LengthMismatch(crate::error::LengthMismatch {
                 expected: usize::MAX,
                 actual: 4,
-            })
+            }))
         );
         assert!(BitmapFont::try_new(Size::new(8, 2), &chars, &pixels).is_ok());
         assert!(BitmapFont::try_new(Size::new(8, 2), &[], &[]).is_ok());

@@ -15,7 +15,6 @@
 
 use std::num::Saturating;
 
-use crate::Error;
 use crate::error::{ParameterError, Requirement, Value};
 use crate::pixel::Mono;
 
@@ -87,8 +86,7 @@ pub enum BinIndex {
 ///
 /// Strategies whose configuration cannot be invalid (e.g. [`NaturalBins`])
 /// inherit the default `Ok(())`. Data-carrying strategies override and
-/// return [`Error::InvalidParameter`] on bad input, built from a
-/// [`ParameterError`] that names the field, the
+/// return a [`ParameterError`] on bad input, which names the field, the
 /// [`Requirement`] it broke and the [`Value`] it holds. A strategy
 /// implemented outside this crate does the same. The `histogram()` engine
 /// calls `validate()` exactly once before any per-pixel work.
@@ -124,8 +122,8 @@ pub trait BinningStrategy<V: Copy> {
     /// The default impl returns `Ok(())` — appropriate for parameter-free
     /// strategies such as [`NaturalBins`]. Data-carrying strategies override
     /// to reject invalid configurations (non-finite bounds, empty bin
-    /// counts, non-monotonic edges, …) with [`Error::InvalidParameter`].
-    fn validate(&self) -> Result<(), Error> {
+    /// counts, non-monotonic edges, …) with [`ParameterError`](crate::error::ParameterError).
+    fn validate(&self) -> Result<(), ParameterError> {
         Ok(())
     }
 }
@@ -280,7 +278,7 @@ pub struct LinearBins {
 
 impl LinearBins {
     /// Shared validation used by every `BinningStrategy<V>` impl.
-    fn validate_self(&self) -> Result<(), Error> {
+    fn validate_self(&self) -> Result<(), ParameterError> {
         // Both range checks report the pair, so the caller sees which end
         // is at fault.
         let range = |requirement| {
@@ -291,18 +289,17 @@ impl LinearBins {
             )
         };
         if !(self.min.is_finite() && self.max.is_finite()) {
-            return Err(range(Requirement::Finite).into());
+            return Err(range(Requirement::Finite));
         }
         if self.min >= self.max {
-            return Err(range(Requirement::StrictlyOrdered).into());
+            return Err(range(Requirement::StrictlyOrdered));
         }
         if self.bin_count == 0 {
             return Err(ParameterError::new(
                 "LinearBins bin_count",
                 Requirement::AtLeast(1),
                 Value::Usize(self.bin_count),
-            )
-            .into());
+            ));
         }
         Ok(())
     }
@@ -440,7 +437,7 @@ macro_rules! impl_linear_for {
                 self.linear_bin_range(index)
             }
 
-            fn validate(&self) -> Result<(), Error> {
+            fn validate(&self) -> Result<(), ParameterError> {
                 self.validate_self()
             }
         }
@@ -474,7 +471,7 @@ impl<const BITS: usize> BinningStrategy<Mono<BITS>> for LinearBins {
         self.linear_bin_range(index)
     }
 
-    fn validate(&self) -> Result<(), Error> {
+    fn validate(&self) -> Result<(), ParameterError> {
         self.validate_self()
     }
 }
@@ -519,14 +516,13 @@ pub struct CustomBins {
 
 impl CustomBins {
     /// Shared validation used by every `BinningStrategy<V>` impl.
-    fn validate_self(&self) -> Result<(), Error> {
+    fn validate_self(&self) -> Result<(), ParameterError> {
         if self.edges.len() < 2 {
             return Err(ParameterError::new(
                 "CustomBins edge count",
                 Requirement::AtLeast(2),
                 Value::Usize(self.edges.len()),
-            )
-            .into());
+            ));
         }
         for (i, &e) in self.edges.iter().enumerate() {
             if !e.is_finite() {
@@ -535,8 +531,7 @@ impl CustomBins {
                     Requirement::Finite,
                     Value::F64(e),
                 )
-                .at(i)
-                .into());
+                .at(i));
             }
         }
         for (i, w) in self.edges.windows(2).enumerate() {
@@ -546,8 +541,7 @@ impl CustomBins {
                     Requirement::StrictlyOrdered,
                     Value::F64Pair(w[0], w[1]),
                 )
-                .at(i)
-                .into());
+                .at(i));
             }
         }
         Ok(())
@@ -608,7 +602,7 @@ macro_rules! impl_custom_for {
                 self.custom_bin_range(index)
             }
 
-            fn validate(&self) -> Result<(), Error> {
+            fn validate(&self) -> Result<(), ParameterError> {
                 self.validate_self()
             }
         }
@@ -642,7 +636,7 @@ impl<const BITS: usize> BinningStrategy<Mono<BITS>> for CustomBins {
         self.custom_bin_range(index)
     }
 
-    fn validate(&self) -> Result<(), Error> {
+    fn validate(&self) -> Result<(), ParameterError> {
         self.validate_self()
     }
 }
@@ -656,10 +650,7 @@ mod tests {
     use super::*;
 
     /// The rule and value of a rejected configuration, with its index.
-    fn rejection(err: Error) -> (Requirement, Value, Option<usize>) {
-        let Error::InvalidParameter(e) = err else {
-            panic!("expected InvalidParameter, got {err:?}");
-        };
+    fn rejection(e: ParameterError) -> (Requirement, Value, Option<usize>) {
         (e.requirement(), e.value(), e.index())
     }
 

@@ -811,11 +811,11 @@ impl<S: PixelSpace> OriginOffset<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] if either component is NaN or
+    /// Returns [`ParameterError`](crate::error::ParameterError) if either component is NaN or
     /// infinite.
-    pub fn try_new(x: f64, y: f64) -> Result<Self, Error> {
+    pub fn try_new(x: f64, y: f64) -> Result<Self, ParameterError> {
         Self::new(x, y).ok_or_else(|| {
-            ParameterError::new("origin offset", Requirement::Finite, Value::F64Pair(x, y)).into()
+            ParameterError::new("origin offset", Requirement::Finite, Value::F64Pair(x, y))
         })
     }
 

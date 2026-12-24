@@ -24,7 +24,7 @@
 //! coarser pattern (aliasing). [`Antialiased`] is the resize method that
 //! widens the kernel by the shrink factor instead.
 
-use crate::error::{Error, ParameterError, Requirement, Value};
+use crate::error::{ParameterError, Requirement, Value};
 
 /// A separable interpolation kernel: a weight as a function of the signed
 /// distance from the position being evaluated.
@@ -215,11 +215,11 @@ impl KeysBicubic {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidParameter`] with [`Requirement::Finite`] if `a`
+    /// Returns [`ParameterError`](crate::error::ParameterError) with [`Requirement::Finite`] if `a`
     /// is NaN or infinite.
-    pub fn try_new(a: f64) -> Result<Self, Error> {
+    pub fn try_new(a: f64) -> Result<Self, ParameterError> {
         Self::new(a)
-            .ok_or_else(|| ParameterError::new("Keys a", Requirement::Finite, Value::F64(a)).into())
+            .ok_or_else(|| ParameterError::new("Keys a", Requirement::Finite, Value::F64(a)))
     }
 
     /// The coefficient `a`.
@@ -512,7 +512,7 @@ mod tests {
     #[test]
     fn keys_bicubic_rejects_non_finite_a() {
         assert!(KeysBicubic::new(f64::INFINITY).is_none());
-        let Err(Error::InvalidParameter(e)) = KeysBicubic::try_new(f64::NAN) else {
+        let Err(e) = KeysBicubic::try_new(f64::NAN) else {
             panic!("a NaN coefficient must be rejected as a parameter");
         };
         assert_eq!(e.requirement(), Requirement::Finite);

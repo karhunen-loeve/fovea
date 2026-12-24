@@ -5,7 +5,7 @@
 //! for precision, refine for accuracy) lives on the parent module.
 
 use crate::Coordinate;
-use crate::error::Error;
+use crate::error::SizeMismatch;
 use crate::features::Corner;
 use crate::geometry::Point;
 use crate::image::RasterImage;
@@ -143,7 +143,7 @@ const RANK_EPSILON: f64 = 1e-12;
 ///
 /// # Errors (Tier 2)
 ///
-/// Returns [`Error::SizeMismatch`] if `gx` and `gy` differ in dimensions
+/// Returns [`SizeMismatch`](crate::error::SizeMismatch) if `gx` and `gy` differ in dimensions
 /// (two separately obtained runtime images, the same relation
 /// [`StructureTensor::from_gradients`](super::StructureTensor::from_gradients)
 /// reports). The fitting-window radius carries its own at-least-one-pixel
@@ -189,7 +189,7 @@ pub fn refine_corners<IX, IY, P>(
     gx: &IX,
     gy: &IY,
     radius: NmsRadius,
-) -> Result<usize, Error>
+) -> Result<usize, SizeMismatch>
 where
     IX: RasterImage<Pixel = P>,
     IY: RasterImage<Pixel = P, Space = IX::Space>,
@@ -197,7 +197,7 @@ where
     f64: From<P::Channel>,
 {
     if gx.size() != gy.size() {
-        return Err(Error::SizeMismatch {
+        return Err(SizeMismatch {
             expected: gx.size(),
             actual: gy.size(),
         });
@@ -646,7 +646,7 @@ mod tests {
         let gx: Image<MonoF32> = Image::zero(9, 9);
         let gy: Image<MonoF32> = Image::zero(9, 8);
         let err = refine_corners(&mut [], &gx, &gy, NmsRadius::new(2).unwrap()).unwrap_err();
-        assert!(matches!(err, Error::SizeMismatch { .. }), "{err:?}");
+        assert_eq!(err.expected, gx.size(), "{err:?}");
     }
 
     // A zero radius is no longer representable: the parameter is an
