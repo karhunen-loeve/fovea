@@ -92,8 +92,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prints without the leading `invalid parameter:` that `fovea::Error`
   puts in front of it.
 
+- **Breaking: an output shape that does not fit the pixel type no longer
+  builds.** `histogram()` and `image_statistics()` let the caller choose
+  the shape of the result. A single `Histogram` requested from an image
+  with three channels, or an array of the wrong length, used to compile
+  and panic when run. Both are compile errors now, for `histogram()` and
+  for the array shape of `image_statistics()`:
+
+  ```text
+  let h: [Histogram<NaturalBins, _>; 4] = histogram(&rgb_image, &NaturalBins)?;
+  // error[E0271]: expected an array with a size of 4, found one with a size of 3
+  ```
+
+  Calls whose shape fits build unchanged. What changes for implementors:
+  `HistogramOutput<S, V>` is now `HistogramOutput<S, P>`, with the pixel
+  type where the channel type was, and its `collect` no longer takes the
+  channel count. `SingleChannel` gained the supertrait bound
+  `HomogeneousPixel<Channels = [Self::Channel; 1]>`; the trait is sealed,
+  so no implementation outside the crate is affected.
+
 ### Added
 
+- The single-record shape of `image_statistics()`, `ChannelStatistics<C>`,
+  is accepted for every pixel type with one channel. It was limited to
+  `SingleChannel` types, which left out `SrgbMono8`.
 - `Angle::wrap_degrees`, `Angle::to_unwrapped` (the canonical
   representative as an amount of turn), `Angle::period`,
   `Angle::to_dyn_fold`, `Angle::try_to_fold` for a fold count known at run

@@ -154,7 +154,7 @@ use crate::pixel::{ChannelwiseMath, HomogeneousPixel};
 // HistogramOutput
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// Caller-driven output shape for [`histogram()`].
+/// Caller-chosen output shape for [`histogram()`].
 ///
 /// `histogram()` is generic over the output type; the same call site can
 /// produce a single histogram, a `Vec`, or a fixed-size array depending
@@ -163,83 +163,86 @@ use crate::pixel::{ChannelwiseMath, HomogeneousPixel};
 ///
 /// # Implementations
 ///
-/// - [`Histogram<S, V>`] — exactly one channel. Panics if the pixel type
-///   has more than one channel (Tier 3 — programmer bug).
-/// - [`Vec<Histogram<S, V>>`] — any channel count.
-/// - [`[Histogram<S, V>; N]`] — exactly `N` channels. Panics on mismatch
-///   (Tier 3).
+/// - [`Histogram<S, V>`]: pixel types with exactly one channel.
+/// - [`Vec<Histogram<S, V>>`]: any channel count.
+/// - `[Histogram<S, V>; N]`: pixel types with exactly `N` channels.
 ///
-/// # Why panics, not `Result`
+/// # A shape that does not fit does not build
 ///
-/// The pixel type's channel count is a compile-time property of `P`. If
-/// the caller asks for `[Histogram<_, _>; 4]` from an `Rgb8` image, that
-/// mismatch is a programmer bug, not data-dependent failure, so it uses
-/// `panic!` rather than `Result`.
-pub trait HistogramOutput<S, V>: Sized {
+/// The channel count is a property of the pixel type `P`, which is why
+/// `P` is a parameter of this trait: each shape is implemented only for
+/// the pixel types it fits, so a mismatch is reported by the compiler at
+/// the calling line.
+///
+/// ```compile_fail,E0271
+/// use fovea::analyze::histogram::{Histogram, NaturalBins, histogram};
+/// use fovea::image::Image;
+/// use fovea::pixel::Rgb8;
+///
+/// let image = Image::fill(2, 2, Rgb8::new(1, 2, 3));
+/// // Three channels do not fold into one histogram.
+/// let h: Histogram<NaturalBins, _> = histogram(&image, &NaturalBins)?;
+/// # Ok::<(), fovea::Error>(())
+/// ```
+///
+/// ```compile_fail,E0271
+/// use fovea::analyze::histogram::{Histogram, NaturalBins, histogram};
+/// use fovea::image::Image;
+/// use fovea::pixel::Rgb8;
+///
+/// let image = Image::fill(2, 2, Rgb8::new(1, 2, 3));
+/// // `Rgb8` has three channels, not four.
+/// let h: [Histogram<NaturalBins, _>; 4] = histogram(&image, &NaturalBins)?;
+/// # Ok::<(), fovea::Error>(())
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a histogram output shape for the pixel type `{P}`",
+    note = "the shapes are `Histogram<S, V>`, `Vec<Histogram<S, V>>` and `[Histogram<S, V>; N]`"
+)]
+pub trait HistogramOutput<S, P: HomogeneousPixel>: Sized {
     /// Builds the output shape by invoking `compute(channel_index)`
-    /// once per channel.
-    ///
-    /// `channel_count` is `P::CHANNEL_COUNT` from the input image's
-    /// pixel type. Implementations decide whether they accept the
-    /// supplied channel count and panic otherwise.
+    /// once per channel of `P`, from the first to the last.
     fn collect(
-        channel_count: usize,
-        compute: impl FnMut(usize) -> Result<Histogram<S, V>, ParameterError>,
+        compute: impl FnMut(usize) -> Result<Histogram<S, P::Channel>, ParameterError>,
     ) -> Result<Self, ParameterError>;
 }
 
-impl<S, V> HistogramOutput<S, V> for Histogram<S, V> {
+impl<S, P> HistogramOutput<S, P> for Histogram<S, P::Channel>
+where
+    P: HomogeneousPixel<Channels = [<P as HomogeneousPixel>::Channel; 1]>,
+{
     fn collect(
-        channel_count: usize,
-        mut compute: impl FnMut(usize) -> Result<Histogram<S, V>, ParameterError>,
+        mut compute: impl FnMut(usize) -> Result<Histogram<S, P::Channel>, ParameterError>,
     ) -> Result<Self, ParameterError> {
-        assert_eq!(
-            channel_count, 1,
-            "histogram() called with output type `Histogram<S, V>` on a pixel with {} \
-             channels; use `Vec<Histogram<S, V>>` or `[Histogram<S, V>; N]` instead",
-            channel_count
-        );
         compute(0)
     }
 }
 
-impl<S, V> HistogramOutput<S, V> for Vec<Histogram<S, V>> {
+impl<S, P: HomogeneousPixel> HistogramOutput<S, P> for Vec<Histogram<S, P::Channel>> {
     fn collect(
-        channel_count: usize,
-        mut compute: impl FnMut(usize) -> Result<Histogram<S, V>, ParameterError>,
+        compute: impl FnMut(usize) -> Result<Histogram<S, P::Channel>, ParameterError>,
     ) -> Result<Self, ParameterError> {
-        let mut out = Vec::with_capacity(channel_count);
-        for c in 0..channel_count {
-            out.push(compute(c)?);
-        }
-        Ok(out)
+        (0..P::CHANNEL_COUNT).map(compute).collect()
     }
 }
 
-impl<S, V, const N: usize> HistogramOutput<S, V> for [Histogram<S, V>; N] {
+impl<S, P, const N: usize> HistogramOutput<S, P> for [Histogram<S, P::Channel>; N]
+where
+    P: HomogeneousPixel<Channels = [<P as HomogeneousPixel>::Channel; N]>,
+{
     fn collect(
-        channel_count: usize,
-        mut compute: impl FnMut(usize) -> Result<Histogram<S, V>, ParameterError>,
+        mut compute: impl FnMut(usize) -> Result<Histogram<S, P::Channel>, ParameterError>,
     ) -> Result<Self, ParameterError> {
-        assert_eq!(
-            channel_count, N,
-            "histogram() called with output type `[Histogram<S, V>; {}]` on a pixel with \
-             {} channels",
-            N, channel_count
-        );
-
-        // Allocate a small `Vec` and fall back to `try_into` for the
-        // array conversion. The allocation is bounded by the pixel's
-        // channel count (≤ 4 in practice) and is not on the per-pixel
-        // hot path.
-        let mut tmp: Vec<Histogram<S, V>> = Vec::with_capacity(N);
+        // The bound on `Channels` makes `N` the channel count. The small
+        // `Vec` carries the `?` out of the loop; it holds one entry per
+        // channel and is not on the per-pixel path.
+        let mut tmp: Vec<Histogram<S, P::Channel>> = Vec::with_capacity(N);
         for c in 0..N {
             tmp.push(compute(c)?);
         }
-        Ok(tmp.try_into().unwrap_or_else(|_| {
-            // Unreachable: we just pushed exactly N elements.
-            unreachable!("internal error: vec length != N after collect")
-        }))
+        Ok(tmp
+            .try_into()
+            .unwrap_or_else(|_| unreachable!("internal error: vec length != N after collect")))
     }
 }
 
@@ -274,11 +277,10 @@ impl<S, V, const N: usize> HistogramOutput<S, V> for [Histogram<S, V>; N] {
 /// rejects the strategy's own configuration (Tier 2).
 /// Validation runs once before any per-pixel work.
 ///
-/// # Panics
+/// # Output shape mismatches
 ///
-/// - The selected [`HistogramOutput`] impl may panic on shape mismatch
-///   (e.g. asking for a single `Histogram<_, _>` from a 3-channel
-///   pixel). See the impl docs.
+/// A shape that does not fit the pixel type's channel count is a compile
+/// error; see [`HistogramOutput`].
 ///
 /// # Examples
 ///
@@ -290,13 +292,11 @@ pub fn histogram<P, S, O>(
 where
     P: ChannelwiseMath,
     S: BinningStrategy<P::Channel> + Clone,
-    O: HistogramOutput<S, P::Channel>,
+    O: HistogramOutput<S, P>,
 {
     strategy.validate()?;
 
-    O::collect(P::CHANNEL_COUNT, |channel| {
-        Ok(compute_channel_histogram(image, channel, strategy))
-    })
+    O::collect(|channel| Ok(compute_channel_histogram(image, channel, strategy)))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -432,20 +432,6 @@ mod tests {
         assert_eq!(v[1].count_at_bin(20), 1); // G[0]
         assert_eq!(v[1].count_at_bin(21), 1); // G[1]
         assert_eq!(v[2].count_at_bin(30), 2); // B
-    }
-
-    #[test]
-    #[should_panic(expected = "channels")]
-    fn rgb8_requested_as_single_histogram_panics() {
-        let img = Image::from_vec(1, 1, vec![Rgb8::new(0, 0, 0)]).unwrap();
-        let _: Histogram<NaturalBins, Saturating<u8>> = histogram(&img, &NaturalBins).unwrap();
-    }
-
-    #[test]
-    #[should_panic(expected = "channels")]
-    fn rgb8_requested_as_4_array_panics() {
-        let img = Image::from_vec(1, 1, vec![Rgb8::new(0, 0, 0)]).unwrap();
-        let _: [Histogram<NaturalBins, Saturating<u8>>; 4] = histogram(&img, &NaturalBins).unwrap();
     }
 
     // ── Float channels: LinearBins on MonoF32 ───────────────────────────────

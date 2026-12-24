@@ -59,7 +59,7 @@ pub use moments::{CentralMoments, ImageMoments, NormalizedMoments, image_moments
 pub use summary::{ChannelStatistics, StatisticsChannel};
 
 use crate::image::RasterImage;
-use crate::pixel::{ChannelwiseMath, SingleChannel};
+use crate::pixel::{ChannelwiseMath, HomogeneousPixel};
 
 /// Caller-chosen output shape for [`image_statistics`].
 ///
@@ -67,39 +67,39 @@ use crate::pixel::{ChannelwiseMath, SingleChannel};
 /// single-channel image should not force the caller to unwrap a one-element
 /// `Vec`, and a fixed-channel pixel type should let the array length be
 /// checked rather than assumed. Implemented for
-/// [`ChannelStatistics<C>`] (pixel types with one channel only, enforced at
-/// compile time through [`SingleChannel`]), `Vec<ChannelStatistics<C>>`
-/// (any channel count) and `[ChannelStatistics<C>; N]` (exactly `N`
-/// channels, checked at run time).
+/// [`ChannelStatistics<C>`] (pixel types with exactly one channel),
+/// `Vec<ChannelStatistics<C>>` (any channel count) and
+/// `[ChannelStatistics<C>; N]` (pixel types with exactly `N` channels). The
+/// two fixed shapes are enforced at compile time through the pixel's channel
+/// array, [`HomogeneousPixel::Channels`].
 ///
-/// The pixel type `P` is a parameter so that the single-record shape can be
-/// keyed on [`SingleChannel`]: a `ChannelStatistics` binding on a colour
-/// image is a compile error naming this trait, not a run-time panic.
+/// The pixel type `P` is a parameter so that each shape can be keyed on the
+/// pixel's channel count: a `ChannelStatistics` binding on a colour image is
+/// a compile error, not a run-time panic.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a statistics output shape for the pixel type `{P}`",
-    label = "the single-record `ChannelStatistics<C>` shape requires a single-channel pixel",
-    note = "use `Vec<ChannelStatistics<C>>` or `[ChannelStatistics<C>; N]` for a pixel type \
-            with more than one channel"
+    note = "the shapes are `ChannelStatistics<C>`, `Vec<ChannelStatistics<C>>` and \
+            `[ChannelStatistics<C>; N]`"
 )]
 pub trait StatisticsOutput<C, P>: Sized {
     /// Builds the output shape by invoking `compute(channel_index)` once per
     /// channel.
     ///
     /// `channel_count` is `P::CHANNEL_COUNT` from the input image's pixel
-    /// type. Implementations decide whether they accept the supplied channel
-    /// count and panic otherwise.
+    /// type. Each shape is implemented only for the pixel types it fits, so
+    /// no implementation has to check it.
     fn collect(channel_count: usize, compute: impl FnMut(usize) -> ChannelStatistics<C>) -> Self;
 }
 
 impl<P> StatisticsOutput<P::Channel, P> for ChannelStatistics<P::Channel>
 where
-    P: SingleChannel,
+    P: HomogeneousPixel<Channels = [<P as HomogeneousPixel>::Channel; 1]>,
 {
     fn collect(
         channel_count: usize,
         mut compute: impl FnMut(usize) -> ChannelStatistics<P::Channel>,
     ) -> Self {
-        // `P: SingleChannel` makes the count 1 by construction.
+        // The bound on `Channels` makes the count 1.
         debug_assert_eq!(channel_count, 1);
         compute(0)
     }
@@ -114,13 +114,16 @@ impl<C, P> StatisticsOutput<C, P> for Vec<ChannelStatistics<C>> {
     }
 }
 
-impl<C, P, const N: usize> StatisticsOutput<C, P> for [ChannelStatistics<C>; N] {
-    fn collect(channel_count: usize, compute: impl FnMut(usize) -> ChannelStatistics<C>) -> Self {
-        assert_eq!(
-            channel_count, N,
-            "image_statistics() called with output type `[ChannelStatistics<C>; {N}]` on a pixel \
-             with {channel_count} channels",
-        );
+impl<P, const N: usize> StatisticsOutput<P::Channel, P> for [ChannelStatistics<P::Channel>; N]
+where
+    P: HomogeneousPixel<Channels = [<P as HomogeneousPixel>::Channel; N]>,
+{
+    fn collect(
+        channel_count: usize,
+        compute: impl FnMut(usize) -> ChannelStatistics<P::Channel>,
+    ) -> Self {
+        // The bound on `Channels` makes `N` the channel count.
+        debug_assert_eq!(channel_count, N);
         core::array::from_fn(compute)
     }
 }
@@ -148,10 +151,10 @@ impl<C, P, const N: usize> StatisticsOutput<C, P> for [ChannelStatistics<C>; N] 
 /// # Output shape mismatches
 ///
 /// A [`ChannelStatistics`] binding on a multi-channel image is a **compile
-/// error**: the single-record shape is implemented only for
-/// [`SingleChannel`] pixel types.
+/// error**: the single-record shape is implemented only for pixel types
+/// with one channel.
 ///
-/// ```compile_fail,E0277
+/// ```compile_fail,E0271
 /// use fovea::analyze::statistics::{ChannelStatistics, image_statistics};
 /// use fovea::image::Image;
 /// use fovea::pixel::Rgb8;
@@ -161,12 +164,18 @@ impl<C, P, const N: usize> StatisticsOutput<C, P> for [ChannelStatistics<C>; N] 
 /// let stats: ChannelStatistics<_> = image_statistics(&image);
 /// ```
 ///
-/// # Panics
+/// An `[ChannelStatistics; N]` binding whose `N` is not the pixel's channel
+/// count is a compile error as well:
 ///
-/// Panics if an `[ChannelStatistics; N]` binding's `N` does not match the
-/// pixel's channel count. This is a programmer error visible in the calling
-/// line, not a data-dependent failure. (Moving this check to compile time
-/// too is a v0.5.0 question shared with the histogram's output shape.)
+/// ```compile_fail,E0271
+/// use fovea::analyze::statistics::{ChannelStatistics, image_statistics};
+/// use fovea::image::Image;
+/// use fovea::pixel::Rgb8;
+///
+/// let image = Image::fill(2, 2, Rgb8::new(1, 2, 3));
+/// // `Rgb8` has three channels, not four.
+/// let stats: [ChannelStatistics<_>; 4] = image_statistics(&image);
+/// ```
 ///
 /// # Example
 ///
@@ -208,7 +217,18 @@ where
 mod tests {
     use super::*;
     use crate::image::Image;
-    use crate::pixel::{Mono8, Mono16, MonoF32, Rgb8, RgbF32};
+    use crate::pixel::{Mono8, Mono16, MonoF32, Rgb8, RgbF32, SrgbMono8};
+
+    #[test]
+    fn every_one_channel_pixel_takes_the_single_record() {
+        // `SrgbMono8` has one channel and is no `SingleChannel`; the shape
+        // follows the channel count, not the marker.
+        let image = Image::fill(3, 2, SrgbMono8::new(9));
+        let stats: ChannelStatistics<_> = image_statistics(&image);
+        assert_eq!(stats.count, 6);
+        let [same]: [ChannelStatistics<_>; 1] = image_statistics(&image);
+        assert_eq!(same.count, 6);
+    }
 
     #[test]
     fn a_uniform_image_has_zero_spread() {
@@ -271,13 +291,6 @@ mod tests {
     // A single-record binding on a colour image no longer compiles (the
     // shape is keyed on `SingleChannel`); the case is pinned by the
     // `compile_fail` doctest on `image_statistics`.
-
-    #[test]
-    #[should_panic(expected = "with 3 channels")]
-    fn a_wrong_array_length_panics() {
-        let image = Image::fill(2, 2, Rgb8::new(1, 2, 3));
-        let _stats: [ChannelStatistics<_>; 4] = image_statistics(&image);
-    }
 
     #[test]
     fn nan_pixels_are_counted_not_averaged_in() {

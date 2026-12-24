@@ -411,7 +411,10 @@ pub(crate) mod single_channel_sealed {
 /// image" into a bound the compiler checks, instead of a `CHANNEL_COUNT`
 /// assertion that fires at runtime. Every implementor satisfies
 /// `CHANNEL_COUNT == 1`; channel 0 is the only channel, so reading it is
-/// the whole pixel.
+/// the whole pixel. The supertrait bound says the same to the compiler:
+/// the channel array of a `SingleChannel` pixel is `[Self::Channel; 1]`,
+/// so generic code bounded on this trait may ask for an output shape that
+/// needs exactly one channel.
 ///
 /// It is deliberately *wider* than "monochrome intensity": [`Label32`] and
 /// [`Indexed8`] are single-channel but are not intensities, and the
@@ -450,7 +453,11 @@ pub(crate) mod single_channel_sealed {
 /// // ERROR: `RgbF32: SingleChannel` is not satisfied.
 /// let _mask = hysteresis_threshold(&img, HysteresisThresholds::try_new(0.2f32, 0.8).unwrap());
 /// ```
-pub trait SingleChannel: HomogeneousPixel + single_channel_sealed::Sealed {}
+pub trait SingleChannel:
+    HomogeneousPixel<Channels = [<Self as HomogeneousPixel>::Channel; 1]>
+    + single_channel_sealed::Sealed
+{
+}
 
 /// Implements the sealed [`SingleChannel`] marker for each listed type.
 ///
